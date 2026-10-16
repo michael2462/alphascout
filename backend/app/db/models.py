@@ -1,6 +1,6 @@
 """Phase 1 tables. Later milestones add trading, research and experiment tables."""
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -112,3 +112,86 @@ class ConfigSnapshot(Base):
     kind: Mapped[str] = mapped_column(String(50))
     git_sha: Mapped[str | None] = mapped_column(String(40))
     payload: Mapped[dict[str, Any]]
+
+
+class IngestionStatus(StrEnum):
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class BarIngestion(Base):
+    """Manifest of historical bar downloads: what was requested, from which provider/feed,
+    what was stored, and the data-quality outcome. Bars themselves live in Parquet."""
+
+    __tablename__ = "bar_ingestions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    completed_at: Mapped[datetime | None]
+    status: Mapped[str] = mapped_column(String(20))
+    provider: Mapped[str] = mapped_column(String(30))
+    feed: Mapped[str] = mapped_column(String(10))
+    timeframe_minutes: Mapped[int]
+    adjustment: Mapped[str] = mapped_column(String(20))
+    symbols: Mapped[dict[str, Any]]  # {"symbols": [...]}
+    range_start: Mapped[datetime]
+    range_end: Mapped[datetime]
+    bars_written: Mapped[int] = mapped_column(server_default="0")
+    bars_rejected: Mapped[int] = mapped_column(server_default="0")
+    expected_bars: Mapped[int] = mapped_column(server_default="0")
+    missing_bars: Mapped[int] = mapped_column(server_default="0")
+    quality: Mapped[dict[str, Any]] = mapped_column(server_default="{}")
+    error: Mapped[str | None] = mapped_column(Text)
+    universe_hash: Mapped[str | None] = mapped_column(String(64))  # set for universe backfills
+
+    __table_args__ = (
+        CheckConstraint("status IN ('running','succeeded','failed')", name="status"),
+        Index("ix_bar_ingestions_created_at", "created_at"),
+    )
+
+
+class Universe(Base):
+    """A frozen symbol universe. Every experimental variant reads the same row, identified by
+    `content_hash`. A trigger rejects UPDATE/DELETE/TRUNCATE."""
+
+    __tablename__ = "universes"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    label: Mapped[str] = mapped_column(Text)
+    generated_at: Mapped[datetime]
+    as_of_session: Mapped[date]
+    rules: Mapped[dict[str, Any]]
+    members: Mapped[dict[str, Any]]  # {"members": [{rank, symbol, ...}, ...]}
+    symbol_count: Mapped[int]
+    symbols_hash: Mapped[str] = mapped_column(String(64))
+    content_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    funnel: Mapped[dict[str, Any]]
+    excluded: Mapped[dict[str, Any]]  # reason -> [symbols]
+    inputs: Mapped[dict[str, Any]]
+    warning: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (CheckConstraint("kind IN ('development')", name="kind"),)
+
+    @property
+    def symbols(self) -> list[str]:
+        return [str(m["symbol"]) for m in self.members["members"]]
+
+
+class MarketDataFreshness(Base):
+    """Latest observation per probed series, written by the engine. Freshness itself is
+    computed at read time from `latest_bar_start`, so a dead engine shows up as stale."""
+
+    __tablename__ = "market_data_freshness"
+
+    provider: Mapped[str] = mapped_column(String(30), primary_key=True)
+    feed: Mapped[str] = mapped_column(String(10), primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    timeframe_minutes: Mapped[int] = mapped_column(primary_key=True)
+    latest_bar_start: Mapped[datetime | None]
+    received_at: Mapped[datetime | None]
+    checked_at: Mapped[datetime]
+    error: Mapped[str | None] = mapped_column(Text)

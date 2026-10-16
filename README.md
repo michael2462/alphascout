@@ -10,9 +10,12 @@ strategy on US equities.
 
 ## Status
 
-**Milestone 1 (core setup) is implemented.** Nothing trades yet. Market data, research,
-predictions and the broker are not implemented, and the UI says so rather than showing
-placeholder values. The full review, architecture and roadmap are in
+**Milestones 1 (core setup) and 2 (market data) are implemented.** Nothing trades yet.
+The M2 Development Universe (200 stocks) is frozen, two years of 5-minute SIP bars are stored,
+and live freshness is shown in the UI. All of it is verified against the real Alpaca API (see
+[docs/MARKET_DATA.md](docs/MARKET_DATA.md)). Research, predictions and the broker are not
+implemented, and the UI says so rather than showing placeholder values. The full review,
+architecture and roadmap are in
 [docs/PHASE0_REVIEW.md](docs/PHASE0_REVIEW.md).
 
 What exists today:
@@ -55,6 +58,39 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # everything, inclu
 
 Use `127.0.0.1`, not `localhost`, for the database on Windows. `localhost` resolves to IPv6
 first and stalls about 5 seconds on every connection.
+
+## Market data (Milestone 2)
+
+Details, rules and verification results are in [docs/MARKET_DATA.md](docs/MARKET_DATA.md).
+Everything below needs `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY` in the root `.env`.
+
+```powershell
+cd backend
+python -m uv run python -m app.universe.build                           # build + freeze "m2-dev"
+python -m uv run python -m app.market_data.backfill --universe m2-dev   # 2y of 5-min SIP bars
+python -m uv run pytest -m alpaca                                       # real-API checks
+# or in Docker:
+docker compose run --rm tools python -m app.universe.build
+docker compose run --rm tools python -m app.market_data.backfill --universe m2-dev
+```
+
+- **Universe:** the M2 Development Universe has up to 200 US-listed liquid equities (ADRs
+  can be members). The rules are: price $5–$100, ADV of at least 1M shares, ranked by dollar
+  volume. ETFs (via the exchange listing directory), ETNs, funds, warrants, rights, units and
+  preferred shares are excluded. It is frozen with its rules and hash. It is
+  **survivorship-biased** (built from today's asset list) and is labelled DEVELOPMENT
+  everywhere.
+- **Integrity:** raw bars are never edited or imputed. A reviewed boundary registry excludes
+  pre-identity history (FIG before 2025-07-31, GRML before 2025-06-09). It also stops windows
+  from spanning corporate-action discontinuities (CTVA on 2026-10-01). Backtests read through
+  `EligibleBarReader`.
+- **Storage:** bars are kept in Parquet under `data/` (git-ignored). Historical quotes are not
+  stored; M3 fetches them on demand around signals.
+- **Freshness:** the engine probes Alpaca's real-time IEX latest bars. The Overview page shows
+  provider, feed, as-of, received time and fresh/stale/unavailable for each probe symbol and
+  for the stored history.
+- **Basic plan:** the free plan can't return SIP data from the latest 15 minutes, so such
+  requests fail with an explicit error instead of quietly returning a different feed.
 
 ## Repository layout
 

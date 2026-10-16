@@ -1,4 +1,4 @@
-import type { ComponentState, DataSource } from "@/api/client"
+import type { ComponentState, DataSource, FreshnessStatus } from "@/api/client"
 import { cn } from "@/lib/utils"
 
 const DATA_SOURCE_STYLE: Record<DataSource, string> = {
@@ -51,4 +51,26 @@ export function engineTone(state: string): Tone {
   if (state === "stale") return "warn"
   if (state === "offline") return "bad"
   return "neutral"
+}
+
+const FRESHNESS_STYLE: Record<FreshnessStatus, string> = {
+  fresh: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
+  stale: "border-amber-500/40 bg-amber-500/10 text-amber-300",
+  unavailable: "border-zinc-500/40 bg-zinc-500/10 text-zinc-400",
+}
+
+// Freshness is computed by the backend from the newest completed bar; the UI never infers it.
+export function FreshnessBadge({ status }: { status: FreshnessStatus }) {
+  return (
+    <span
+      data-testid="freshness-badge"
+      data-status={status}
+      className={cn(
+        "inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider uppercase",
+        FRESHNESS_STYLE[status],
+      )}
+    >
+      {status}
+    </span>
+  )
 }

@@ -8,8 +8,9 @@ import signal
 import threading
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
+import httpx
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -21,6 +22,8 @@ from app.db.repositories import BotStateRepository, CommandRepository
 from app.db.session import make_engine, make_session_factory
 from app.engine.leader import LeaderLease
 from app.engine.scheduler import DailySchedule
+from app.market_data.alpaca import DATA_BASE_URL, AlpacaMarketData
+from app.market_data.probe import FreshnessProbe
 from app.obs.events import record_event
 from app.obs.logging import configure_logging, get_logger
 
@@ -35,6 +38,7 @@ class EngineRuntime:
     schedule: DailySchedule
     clock: Clock = field(default_factory=SystemClock)
     instance_id: str = field(default_factory=lambda: f"engine-{uuid.uuid4().hex[:12]}")
+    probe: FreshnessProbe | None = None
 
     def __post_init__(self) -> None:
         self.lease = LeaderLease(self.db)
@@ -74,7 +78,19 @@ class EngineRuntime:
             state.next_job_name = nxt.job.name if nxt else None
             state.next_job_at = nxt.at if nxt else None
             s.commit()
+        self._probe_market_data(now)
         return True
+
+    def _probe_market_data(self, now: datetime) -> None:
+        if self.probe is None:
+            return
+        try:
+            with self.sessions() as s:
+                if self.probe.run_if_due(s, now):
+                    s.commit()
+        except Exception:
+            # Freshness bookkeeping must never stop command handling or the heartbeat.
+            log.exception("market_data_probe_error")
 
     def shutdown(self) -> None:
         if self.lease.held:
@@ -126,7 +142,29 @@ def _apply(cmd: Command, state: BotState, now: datetime) -> str:
 def build_runtime(settings: Settings) -> EngineRuntime:
     db = make_engine(settings.database_url.get_secret_value())
     return EngineRuntime(
-        db=db, sessions=make_session_factory(db), schedule=DailySchedule(MarketCalendar())
+        db=db,
+        sessions=make_session_factory(db),
+        schedule=DailySchedule(MarketCalendar()),
+        probe=build_probe(settings),
+    )
+
+
+def build_probe(settings: Settings) -> FreshnessProbe | None:
+    if not settings.market_data_configured:
+        return None
+    assert settings.alpaca_api_key_id and settings.alpaca_api_secret_key
+    provider = AlpacaMarketData(
+        settings.alpaca_api_key_id.get_secret_value(),
+        settings.alpaca_api_secret_key.get_secret_value(),
+        settings.alpaca_data_plan,
+        # Short timeout, one retry: a slow provider must not stall the engine loop.
+        client=httpx.Client(base_url=DATA_BASE_URL, timeout=10.0),
+        max_retries=1,
+    )
+    return FreshnessProbe(
+        provider,
+        settings.probe_symbols,
+        interval=timedelta(seconds=settings.market_data_probe_seconds),
     )
 
 

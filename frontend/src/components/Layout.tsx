@@ -21,7 +21,7 @@ export const NAV = [
   { to: "/analytics", label: "Analytics", icon: BarChart3, milestone: "M3" },
   { to: "/experiments", label: "Experiments", icon: FlaskConical, milestone: "M8" },
   { to: "/journal", label: "Trade Journal", icon: BookOpen, milestone: "M7" },
-  { to: "/settings", label: "Settings", icon: Settings, milestone: "M2" },
+  { to: "/settings", label: "Settings", icon: Settings, milestone: null },
 ] as const
 
 export function Layout() {

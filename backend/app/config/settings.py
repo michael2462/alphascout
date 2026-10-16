@@ -32,6 +32,16 @@ class Settings(BaseSettings):
     alpaca_base_url: str = PAPER_BASE_URL
     alpaca_api_key_id: SecretStr | None = None
     alpaca_api_secret_key: SecretStr | None = None
+    # Market data subscription. "basic" (free): real-time IEX only, SIP history excludes the
+    # latest 15 minutes. Requests outside the entitlement fail instead of silently degrading.
+    alpaca_data_plan: Literal["basic", "algo_trader_plus"] = "basic"
+
+    # Live freshness probe (engine): latest 1-minute IEX bars for these symbols.
+    market_data_probe_symbols: str = "AAPL,MSFT,SPY"
+    market_data_probe_seconds: float = Field(default=30.0, ge=5)
+
+    # Parquet bar store. Host default: <repo>/data. Containers set DATA_DIR=/data.
+    data_dir: Path = ROOT_ENV_FILE.parent / "data"
 
     anthropic_api_key: SecretStr | None = None
     research_model: str = "claude-opus-5-5"
@@ -51,6 +61,15 @@ class Settings(BaseSettings):
         return _present(self.alpaca_api_key_id) and _present(self.alpaca_api_secret_key)
 
     @property
+    def market_data_configured(self) -> bool:
+        # The same Alpaca key pair authorizes the market data API.
+        return self.broker_configured
+
+    @property
+    def probe_symbols(self) -> list[str]:
+        return sorted({x.strip().upper() for x in self.market_data_probe_symbols.split(",") if x})
+
+    @property
     def research_configured(self) -> bool:
         return _present(self.anthropic_api_key)
 
@@ -60,6 +79,9 @@ class Settings(BaseSettings):
             "trading_mode": self.trading_mode,
             "alpaca_base_url": self.alpaca_base_url,
             "broker_configured": self.broker_configured,
+            "market_data_configured": self.market_data_configured,
+            "alpaca_data_plan": self.alpaca_data_plan,
+            "market_data_probe_symbols": self.probe_symbols,
             "research_configured": self.research_configured,
             "research_model": self.research_model,
             "initial_capital": str(self.initial_capital),

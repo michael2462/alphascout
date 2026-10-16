@@ -5,23 +5,19 @@ Nothing here fabricates market or account values. Components not built yet repor
 """
 
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.schemas import Component
 from app.config.settings import Settings
 from app.core.calendar import ET, MarketCalendar, SessionPhase
 from app.db.repositories import BotStateRepository
+from app.market_data.parquet_store import CoverageRow
 
-ComponentState = Literal["ok", "not_configured", "not_implemented", "unavailable", "degraded"]
-DataSource = Literal["live", "delayed", "historical", "mock", "unavailable"]
-
-
-class Component(BaseModel):
-    status: ComponentState
-    detail: str
-    data_source: DataSource | None = None
+if TYPE_CHECKING:
+    from app.api.freshness import FreshnessEntry
 
 
 class MarketInfo(BaseModel):
@@ -68,6 +64,8 @@ def build_status(
     calendar: MarketCalendar,
     now: datetime,
     heartbeat_stale_after: timedelta,
+    coverage: list[CoverageRow] | None = None,
+    live: "list[FreshnessEntry] | None" = None,
 ) -> StatusResponse:
     database: Literal["ok", "unavailable"] = "ok"
     engine = EngineInfo(
@@ -114,10 +112,8 @@ def build_status(
                 else "Broker adapter arrives in Milestone 6; not connected"
             ),
         ),
-        market_data=Component(
-            status="not_implemented",
-            detail="Market data unavailable: provider arrives in Milestone 2",
-            data_source="unavailable",
+        market_data=market_data_component(
+            settings, coverage or [], live or [], calendar.phase(now)
         ),
         research=Component(
             status="not_configured" if not settings.research_configured else "not_implemented",
@@ -127,6 +123,64 @@ def build_status(
             status="not_implemented",
             detail="Kronos unavailable: prediction worker arrives in Milestone 5",
         ),
+    )
+
+
+def market_data_component(
+    settings: Settings,
+    coverage: list[CoverageRow],
+    live: "list[FreshnessEntry]",
+    phase: SessionPhase,
+) -> Component:
+    """Reports exactly what market data exists: the live probe of the real-time feed and the
+    stored historical bars. Data is labelled live only while the probe is actually fresh."""
+    observed = [e for e in live if e.as_of is not None]
+    fresh = [e for e in live if e.status == "fresh"]
+    errors = sorted({e.error for e in observed if e.error})
+
+    if not observed and not coverage:
+        reason = (
+            "Alpaca credentials not set"
+            if not settings.market_data_configured
+            else "no live observation yet and no historical bars stored (run a backfill)"
+        )
+        return Component(
+            status="not_configured" if not settings.market_data_configured else "unavailable",
+            detail=f"Market data unavailable: {reason}",
+            data_source="unavailable",
+        )
+
+    if not settings.market_data_configured:
+        live_line = "Live IEX feed: unavailable (Alpaca credentials not set)."
+    elif not observed:
+        live_line = "Live IEX feed: no observation yet."
+    else:
+        newest = max(e.as_of for e in observed if e.as_of is not None)
+        state = "fresh" if len(fresh) == len(live) else "stale"
+        live_line = (
+            f"Live IEX feed: {state} ({len(fresh)}/{len(live)} probe symbols fresh, "
+            f"newest bar ends {newest.astimezone(ET):%H:%M} ET)."
+        )
+        if state == "stale" and phase is not SessionPhase.OPEN:
+            live_line += " Market closed."
+        if errors:
+            live_line += f" Last error: {errors[0]}"
+
+    if coverage:
+        symbols = {c.symbol for c in coverage}
+        feeds = ",".join(sorted({c.feed.upper() for c in coverage}))
+        latest = max(c.last_start for c in coverage).astimezone(ET).date().isoformat()
+        hist_line = f"Historical {feeds} bars for {len(symbols)} symbols through {latest}."
+    else:
+        hist_line = "No historical bars stored."
+
+    live_ok = bool(observed) and len(fresh) == len(live)
+    expected_fresh = phase is SessionPhase.OPEN and settings.market_data_configured
+    degraded = bool(errors) or (expected_fresh and not live_ok)
+    return Component(
+        status="degraded" if degraded else "ok",
+        detail=f"{live_line} {hist_line}",
+        data_source="live" if fresh else "historical" if coverage else "unavailable",
     )
 
 

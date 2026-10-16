@@ -6,7 +6,7 @@ any disagreement fails closed.
 """
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
@@ -72,6 +72,34 @@ class MarketCalendar:
             nxt = self._cal.date_to_session(ts, direction="next")
         result: date = nxt.date()
         return result
+
+    def previous_session(self, day: date) -> date:
+        """Last trading day strictly before `day`."""
+        ts = pd.Timestamp(day)
+        if self._cal.is_session(ts):
+            prev = self._cal.previous_session(ts)
+        else:
+            prev = self._cal.date_to_session(ts, direction="previous")
+        result: date = prev.date()
+        return result
+
+    def sessions_ending(self, day: date, count: int) -> list[date]:
+        """The `count` trading days ending at `day` (inclusive), ascending."""
+        if not self.is_trading_day(day):
+            raise ValueError(f"{day} is not a trading day")
+        out = [day]
+        while len(out) < count:
+            out.append(self.previous_session(out[-1]))
+        return out[::-1]
+
+    def latest_completed_session(self, at: datetime, settle: timedelta) -> date:
+        """Most recent session whose close is at least `settle` before `at`."""
+        at_utc = require_aware(at).astimezone(UTC)
+        d = at_utc.astimezone(ET).date()
+        s = self.session(d)
+        if s is not None and at_utc >= s.close_utc + settle:
+            return d
+        return self.previous_session(d)
 
     def phase(self, at: datetime) -> SessionPhase:
         at_et = require_aware(at).astimezone(ET)

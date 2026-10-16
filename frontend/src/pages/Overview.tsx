@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { api, type Component, type Status } from "@/api/client"
 import { BotControls } from "@/components/BotControls"
+import { FreshnessCard } from "@/components/FreshnessCard"
 import {
   DataSourceBadge,
   StatusDot,
@@ -60,6 +61,8 @@ export function Overview() {
         <ComponentsCard s={s} />
         <EventsCard events={events.data ?? []} loading={events.isLoading} />
       </div>
+
+      <FreshnessCard pollMs={POLL_MS} />
     </div>
   )
 }

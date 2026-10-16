@@ -1,6 +1,7 @@
 """API + engine integration: honest status, commands, heartbeat, leader exclusivity."""
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,9 +13,11 @@ from app.config.settings import Settings
 from app.core.calendar import MarketCalendar
 from app.core.clock import FixedClock
 from app.db.session import make_engine, make_session_factory
+from app.domain.market import Adjustment, Bar, Feed
 from app.engine.leader import LeaderLease
 from app.engine.runtime import EngineRuntime
 from app.engine.scheduler import DailySchedule
+from app.market_data.parquet_store import ParquetBarStore, SeriesKey
 
 pytestmark = pytest.mark.integration
 
@@ -55,8 +58,11 @@ def client(
     session_factory: sessionmaker[Session],
     clock: FixedClock,
     calendar: MarketCalendar,
+    tmp_path: Path,
 ) -> TestClient:
-    return TestClient(create_app(settings, session_factory, clock, calendar))
+    return TestClient(
+        create_app(settings, session_factory, clock, calendar, ParquetBarStore(tmp_path))
+    )
 
 
 @pytest.fixture
@@ -85,8 +91,9 @@ def test_status_is_honest_before_engine_runs(client: TestClient) -> None:
     assert body["database"] == "ok"
     assert body["market"]["phase"] == "open"
     assert body["engine"]["status"] == "offline"
-    assert body["market_data"]["status"] == "not_implemented"
+    assert body["market_data"]["status"] == "unavailable"  # keys set, nothing stored yet
     assert body["market_data"]["data_source"] == "unavailable"
+    assert body["market_data"]["detail"].startswith("Market data unavailable")
     assert body["predictions"]["detail"].startswith("Kronos unavailable")
     assert body["broker"]["status"] == "not_implemented"  # keys set, adapter not built
 
@@ -199,3 +206,65 @@ def test_status_when_database_down(
     assert body["database"] == "unavailable"
     assert body["engine"]["status"] == "unknown"
     assert body["bot"]["paused"] is None  # unknown, not a guessed default
+
+
+def test_market_data_coverage_is_reported_as_historical(
+    clean_state: None,
+    settings: Settings,
+    session_factory: sessionmaker[Session],
+    clock: FixedClock,
+    calendar: MarketCalendar,
+    tmp_path: Path,
+) -> None:
+    store = ParquetBarStore(tmp_path)
+    t = datetime(2026, 10, 15, 13, 30, tzinfo=UTC)
+    bars = [
+        Bar(
+            symbol="AAPL",
+            start=t + timedelta(minutes=5 * i),
+            timeframe_minutes=5,
+            open=10,
+            high=11,
+            low=9,
+            close=10.5,
+            volume=100,
+        )
+        for i in range(3)
+    ]
+    store.write(SeriesKey("alpaca", Feed.SIP, 5, Adjustment.SPLIT, "AAPL"), bars, NOW)
+    c = TestClient(create_app(settings, session_factory, clock, calendar, store))
+
+    md = c.get("/api/market-data").json()
+    assert md["live_feed"] == "iex_probe"
+    assert md["plan"] == "basic"
+    (cov,) = md["coverage"]
+    assert (cov["symbol"], cov["feed"], cov["rows"]) == ("AAPL", "sip", 3)
+
+    assert cov["received_at"].startswith("2026-10-16T14:00:00")
+
+    comp = c.get("/api/status").json()["market_data"]
+    # Market is open and keys are set, but the engine has not probed the live feed yet.
+    assert comp["status"] == "degraded"
+    assert comp["data_source"] == "historical"  # never "live" from stored bars
+    assert "Live IEX feed: no observation yet." in comp["detail"]
+    assert "Historical SIP bars for 1 symbols through 2026-10-15." in comp["detail"]
+
+    fr = c.get("/api/market-data/freshness").json()
+    (stored,) = fr["stored"]
+    assert stored["kind"] == "stored" and stored["data_source"] == "historical"
+    assert stored["as_of"].startswith("2026-10-15T13:45:00")  # end of the 13:40 bar
+    assert stored["status"] == "stale"
+    assert {e["status"] for e in fr["live"]} == {"unavailable"}
+
+
+def test_market_data_without_credentials(
+    session_factory: sessionmaker[Session],
+    clock: FixedClock,
+    calendar: MarketCalendar,
+    tmp_path: Path,
+) -> None:
+    bare = Settings(_env_file=None)  # type: ignore[call-arg]
+    c = TestClient(create_app(bare, session_factory, clock, calendar, ParquetBarStore(tmp_path)))
+    comp = c.get("/api/status").json()["market_data"]
+    assert comp["status"] == "not_configured"
+    assert comp["detail"] == "Market data unavailable: Alpaca credentials not set"
