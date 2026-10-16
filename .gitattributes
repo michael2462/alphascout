@@ -1,0 +1,5 @@
+# Keep LF everywhere: files are consumed inside Linux containers (Dockerfile, nginx.conf, .py).
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.svg text eol=lf
