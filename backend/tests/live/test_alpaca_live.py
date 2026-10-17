@@ -161,3 +161,17 @@ def test_asset_master_has_no_security_type_field() -> None:
     assert aapl["exchange"] == "NASDAQ"
     assert set(spy) == set(aapl)  # same shape for the ETF and the stock
     assert not [k for k in spy if "etf" in k.lower() or "type" in k.lower()]
+
+
+def test_quote_snapshot_logic_on_real_quotes(alpaca: AlpacaMarketData) -> None:
+    """The QuoteCache window semantics on real data: the snapshot for T is the last two-sided
+    quote at or before T, within the entry freshness limit."""
+    from app.backtest.quotes import EPS, FIRST_PASS, last_valid
+
+    t = datetime(2026, 1, 15, 15, 0, tzinfo=UTC)  # development period, 10:00 ET
+    batch = alpaca.get_quotes(["AAPL", "MSFT"], t - FIRST_PASS, t + EPS, Feed.SIP, 5_000_000)
+    assert not batch.truncated
+    for sym in ("AAPL", "MSFT"):
+        snap = last_valid(batch.quotes.get(sym, []), t, 15)
+        assert snap is not None and t - timedelta(seconds=15) <= snap.ts <= t
+        assert 0 < snap.ask - snap.bid < 0.01 * snap.ask

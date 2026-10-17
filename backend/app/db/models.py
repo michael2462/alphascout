@@ -195,3 +195,57 @@ class MarketDataFreshness(Base):
     received_at: Mapped[datetime | None]
     checked_at: Mapped[datetime]
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class QuoteSnapshot(Base):
+    """One cached quote lookup: the last valid two-sided quote at or before `at` within
+    `max_age_s`, or status 'none'. Insert-only (a trigger rejects UPDATE/DELETE)."""
+
+    __tablename__ = "quote_snapshots"
+
+    provider: Mapped[str] = mapped_column(String(30), primary_key=True)
+    feed: Mapped[str] = mapped_column(String(10), primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    at: Mapped[datetime] = mapped_column(primary_key=True)
+    max_age_s: Mapped[int] = mapped_column(primary_key=True)
+    quote_ts: Mapped[datetime | None]
+    bid: Mapped[float | None]
+    ask: Mapped[float | None]
+    status: Mapped[str] = mapped_column(String(10))
+    fetched_at: Mapped[datetime]
+
+    __table_args__ = (CheckConstraint("status IN ('ok','none')", name="status"),)
+
+
+class BacktestRun(Base):
+    """One backtest or walk-forward run with full provenance. Immutable once finished."""
+
+    __tablename__ = "backtest_runs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    completed_at: Mapped[datetime | None]
+    status: Mapped[str] = mapped_column(String(20))
+    kind: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str] = mapped_column(String(100))
+    universe_name: Mapped[str] = mapped_column(String(64))
+    universe_hash: Mapped[str] = mapped_column(String(64))
+    registry_hash: Mapped[str] = mapped_column(String(64))
+    config_hash: Mapped[str] = mapped_column(String(64))
+    git_sha: Mapped[str] = mapped_column(String(40))
+    git_dirty: Mapped[bool]
+    code_hash: Mapped[str] = mapped_column(String(64))
+    range_start: Mapped[date]
+    range_end: Mapped[date]
+    data_provenance: Mapped[dict[str, Any]]
+    metrics: Mapped[dict[str, Any]] = mapped_column(server_default="{}")
+    artifacts: Mapped[dict[str, Any]] = mapped_column(server_default="{}")
+    results_hash: Mapped[str | None] = mapped_column(String(64))
+    warning: Mapped[str] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('running','succeeded','failed')", name="status"),
+        CheckConstraint("kind IN ('dev','walkforward')", name="kind"),
+        Index("ix_backtest_runs_created_at", "created_at"),
+    )

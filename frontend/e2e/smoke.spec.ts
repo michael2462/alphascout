@@ -139,3 +139,28 @@ test("settings lists the data integrity boundaries with their source", async ({ 
     await expect(row).toContainText("source: M2 Alpaca validation 2026-10-16")
   }
 })
+
+test("analytics shows backtests with provenance, $ and R, and a locked holdout", async ({ page }) => {
+  await page.goto("/analytics")
+  await expect(page.getByTestId("holdout-status")).toContainText("2026-04-16")
+  await expect(page.getByTestId("holdout-status")).toContainText("not evaluated")
+  if ((await page.getByTestId("run-row").count()) === 0) {
+    await expect(page.getByTestId("backtests-empty")).toBeVisible()
+    return
+  }
+  await expect(page.getByTestId("run-warning")).toContainText("development evidence only")
+  await expect(page.getByTestId("prov-boundary-registry")).toHaveText(/^[0-9a-f]{64}$/)
+  await expect(page.getByTestId("prov-config")).toHaveText(/^[0-9a-f]{64}$/)
+  await expect(page.getByTestId("prov-git")).toContainText(/[0-9a-f]{40}/)
+  for (const s of ["optimistic", "baseline", "conservative"]) {
+    const row = page.getByTestId(`scenario-${s}-ledger`)
+    await expect(row).toContainText("R")
+    await expect(row).toContainText("$")
+  }
+  if ((await page.getByTestId("portfolio-funnel").count()) > 0) {
+    // Evaluation order: capacity is applied before any entry check runs.
+    await expect(page.getByTestId("portfolio-funnel-entry_checks_evaluated")).toBeVisible()
+    await expect(page.getByTestId("portfolio-funnel-executed")).toBeVisible()
+    await expect(page.getByTestId("funnel-card")).not.toContainText("passed entry checks")
+  }
+})

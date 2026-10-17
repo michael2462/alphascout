@@ -92,6 +92,25 @@ docker compose run --rm tools python -m app.market_data.backfill --universe m2-d
 - **Basic plan:** the free plan can't return SIP data from the latest 15 minutes, so such
   requests fail with an explicit error instead of quietly returning a different feed.
 
+## Backtesting (Milestone 3)
+
+ORB v1 (variant A, no AI gates) on the frozen `m2-dev` universe. Strategy:
+[docs/TRADING_STRATEGY.md](docs/TRADING_STRATEGY.md). Method, costs and biases:
+[docs/BACKTESTING.md](docs/BACKTESTING.md).
+
+```powershell
+cd backend
+python -m uv run python -m app.backtest.run dev           # development period 2024-10-16..2026-04-15
+python -m uv run python -m app.backtest.run walkforward   # rolling 6m/2m, predeclared 8-config grid
+```
+
+- **Holdout locked:** 2026-04-16 → 2026-10-15 is reserved for the M8 integrated evaluation.
+  The data layer refuses to read it.
+- **Results:** in dollars and R, net of modelled costs, under optimistic, baseline and
+  conservative cost scenarios. The SEC/FINRA fees are those in force on each trade date.
+- **Provenance:** every run stores the universe hash, boundary registry hash, config hash,
+  git SHA and a code hash. The Analytics page shows them.
+
 ## Repository layout
 
 ```

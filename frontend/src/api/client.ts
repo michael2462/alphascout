@@ -192,6 +192,66 @@ export interface Boundaries {
   boundaries: SeriesBoundary[]
 }
 
+export interface Headline {
+  scenario: string
+  out_of_sample: boolean
+  ledger: { trades?: number; expectancy_r?: number; net_pnl_usd?: number }
+  portfolio: { trades?: number; expectancy_r?: number; net_pnl_usd?: number }
+}
+
+export interface BacktestSummary {
+  id: number
+  created_at: string
+  completed_at: string | null
+  status: "running" | "succeeded" | "failed"
+  kind: "dev" | "walkforward"
+  name: string
+  universe_name: string
+  universe_hash: string
+  registry_hash: string
+  config_hash: string
+  git_sha: string
+  git_dirty: boolean
+  code_hash: string
+  range_start: string
+  range_end: string
+  results_hash: string | null
+  warning: string
+  error: string | null
+  headline: Headline
+}
+
+// Metrics blocks are produced by app/analytics/metrics.py (all values net of modelled costs).
+export interface TradeMetrics {
+  trades: number
+  win_rate?: number
+  expectancy_r?: number
+  expectancy_r_ci95?: [number, number]
+  total_r?: number
+  max_drawdown_r?: number
+  net_pnl_usd?: number
+  gross_pnl_usd?: number
+  max_drawdown_usd?: number
+  profit_factor?: number | null
+  avg_cost_r?: number
+  costs_usd?: { spread: number; slippage: number; sec_fee: number; finra_taf: number; total: number }
+  equity?: { net_return_pct?: number; max_drawdown_pct?: number; end_equity?: number }
+}
+
+export interface BacktestDetail extends BacktestSummary {
+  metrics: Record<string, unknown>
+  artifacts: Record<string, { path: string; rows: number; sha256: string }>
+  data_provenance: Record<string, unknown>
+  // Portfolio funnel in evaluation order, by cost scenario (derived by the API, not stored).
+  portfolio_funnel: Record<string, { stage: string; count: number }[]>
+}
+
+export interface Holdout {
+  start: string
+  end: string
+  status: string
+}
+
 export class ApiError extends Error {
   readonly status: number
   constructor(status: number, message: string) {
@@ -219,6 +279,11 @@ export const api = {
   marketData: () => request<MarketData>("/api/market-data"),
   freshness: () => request<Freshness>("/api/market-data/freshness"),
   boundaries: () => request<Boundaries>("/api/market-data/boundaries"),
+  backtests: () => request<BacktestSummary[]>("/api/backtests"),
+  backtest: (id: number) => request<BacktestDetail>(`/api/backtests/${id}`),
+  equity: (id: number, scenario: string) =>
+    request<{ session: string; equity: number }[]>(`/api/backtests/${id}/equity?scenario=${scenario}`),
+  holdout: () => request<Holdout>("/api/backtests/holdout"),
   universes: () => request<UniverseSummary[]>("/api/universes"),
   universe: (name: string) => request<UniverseDetail>(`/api/universes/${encodeURIComponent(name)}`),
   events: (limit = 15) => request<AuditEvent[]>(`/api/events?limit=${limit}`),

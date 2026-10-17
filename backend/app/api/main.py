@@ -5,8 +5,10 @@ import threading
 import time
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Annotated, Any
 
+import pyarrow.parquet as pq
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -16,12 +18,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.freshness import FreshnessOut, build_freshness, live_entries
 from app.api.status import StatusResponse, build_status
+from app.backtest.service import portfolio_funnel_stages
 from app.config.settings import Settings, get_settings
 from app.core.calendar import MarketCalendar
 from app.core.clock import Clock, SystemClock
-from app.db.models import BarIngestion, CommandType, Severity
+from app.db.models import BacktestRun, BarIngestion, CommandType, Severity
 from app.db.repositories import CommandRepository, EventRepository
 from app.db.session import make_engine, make_session_factory
+from app.experiments.holdout import HOLDOUT_END, HOLDOUT_START
 from app.market_data.freshness import FreshnessPolicy
 from app.market_data.integrity import BOUNDARIES, registry_hash
 from app.market_data.parquet_store import CoverageRow, ParquetBarStore
@@ -129,6 +133,68 @@ class BoundaryOut(BaseModel):
 class BoundariesOut(BaseModel):
     registry_hash: str
     boundaries: list[BoundaryOut]
+
+
+class BacktestSummary(BaseModel):
+    id: int
+    created_at: datetime
+    completed_at: datetime | None
+    status: str
+    kind: str
+    name: str
+    universe_name: str
+    universe_hash: str
+    registry_hash: str
+    config_hash: str
+    git_sha: str
+    git_dirty: bool
+    code_hash: str
+    range_start: date
+    range_end: date
+    results_hash: str | None
+    warning: str
+    error: str | None
+    headline: dict[str, Any]
+
+
+class BacktestDetail(BacktestSummary):
+    metrics: dict[str, Any]
+    artifacts: dict[str, Any]
+    data_provenance: dict[str, Any]
+    # Derived for display from metrics.funnel.portfolio, by cost scenario (never stored).
+    portfolio_funnel: dict[str, list[dict[str, Any]]]
+
+
+class HoldoutOut(BaseModel):
+    start: date
+    end: date
+    status: str
+
+
+class EquityPoint(BaseModel):
+    session: date
+    equity: float
+
+
+def _headline(row: BacktestRun) -> dict[str, Any]:
+    """Baseline-cost headline: the dev run itself, or the walk-forward out-of-sample result."""
+    m = row.metrics or {}
+    block = (m.get("scenarios") or m.get("out_of_sample") or {}).get("baseline") or {}
+    led, port = block.get("ledger") or {}, block.get("portfolio") or {}
+    keys = ("trades", "expectancy_r", "net_pnl_usd")
+    return {
+        "scenario": "baseline",
+        "ledger": {k: led.get(k) for k in keys},
+        "portfolio": {k: port.get(k) for k in keys},
+        "out_of_sample": row.kind == "walkforward",
+    }
+
+
+def _bt_summary(row: BacktestRun) -> dict[str, Any]:
+    return {
+        **{k: getattr(row, k) for k in BacktestSummary.model_fields if k != "headline"},
+        "headline": _headline(row),
+    }
 
 
 class CoverageCache:
@@ -249,6 +315,51 @@ def create_app(
             registry_hash=registry_hash(),
             boundaries=[BoundaryOut(**b.as_dict()) for b in BOUNDARIES],
         )
+
+    @app.get("/api/backtests", response_model=list[BacktestSummary])
+    def backtests(s: DB) -> list[BacktestSummary]:
+        rows = s.scalars(select(BacktestRun).order_by(BacktestRun.id.desc()).limit(50))
+        return [BacktestSummary(**_bt_summary(r)) for r in rows]
+
+    @app.get("/api/backtests/holdout", response_model=HoldoutOut)
+    def holdout() -> HoldoutOut:
+        return HoldoutOut(
+            start=HOLDOUT_START, end=HOLDOUT_END, status="locked: reserved for M8, not evaluated"
+        )
+
+    @app.get("/api/backtests/{run_id}", response_model=BacktestDetail)
+    def backtest(run_id: int, s: DB) -> BacktestDetail:
+        row = s.get(BacktestRun, run_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="backtest not found")
+        return BacktestDetail(
+            **_bt_summary(row),
+            metrics=row.metrics,
+            artifacts=row.artifacts,
+            data_provenance=row.data_provenance,
+            portfolio_funnel={
+                sc: portfolio_funnel_stages(f)
+                for sc, f in row.metrics.get("funnel", {}).get("portfolio", {}).items()
+            },
+        )
+
+    @app.get("/api/backtests/{run_id}/equity", response_model=list[EquityPoint])
+    def backtest_equity(
+        run_id: int, s: DB, scenario: Annotated[str, Query(pattern="^[a-z]+$")] = "baseline"
+    ) -> list[EquityPoint]:
+        row = s.get(BacktestRun, run_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="backtest not found")
+        name = f"{'oos_' if row.kind == 'walkforward' else ''}equity_{scenario}"
+        meta = (row.artifacts or {}).get(name)
+        if meta is None:
+            raise HTTPException(status_code=404, detail="no equity artifact for this scenario")
+        path = Path(settings.data_dir) / meta["path"]  # stored relative to the data dir
+        try:
+            rows = pq.read_table(path).to_pylist()
+        except (OSError, ValueError):
+            raise HTTPException(status_code=503, detail="equity artifact unavailable") from None
+        return [EquityPoint(session=r["session"], equity=r["equity"]) for r in rows]
 
     @app.get("/api/universes", response_model=list[UniverseSummary])
     def universes(s: DB) -> list[UniverseSummary]:

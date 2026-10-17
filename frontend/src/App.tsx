@@ -1,6 +1,7 @@
 import { Route, Routes } from "react-router-dom"
 
 import { Layout, NAV } from "@/components/Layout"
+import { AnalyticsPage } from "@/pages/Analytics"
 import { NotImplemented } from "@/pages/NotImplemented"
 import { Overview } from "@/pages/Overview"
 import { SettingsPage } from "@/pages/Settings"
@@ -11,6 +12,7 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<Overview />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/analytics" element={<AnalyticsPage />} />
         {NAV.filter((n) => n.milestone !== null).map((n) => (
           <Route
             key={n.to}

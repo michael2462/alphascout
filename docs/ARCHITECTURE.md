@@ -45,10 +45,21 @@ means an API or UI restart never interrupts the engine.
 | `universe/rules.py` | `UniverseRules` (price, ADV, lookback, exchanges, ADR switch) and the name-based exclusions for non-common instruments. All rules are serialised into the universe and its hash. |
 | `universe/builder.py` | `select_universe` is pure and deterministic: metadata screen, then liquidity filters, then ranking by dollar volume, then top N. `discover` does the I/O: the asset list, then daily bars for the survivors only. |
 | `universe/store.py`, `universe/build.py` | Persist a frozen universe (one per name), and the build CLI. |
+| `strategies/config.py`, `strategies/orb.py` | ORB v1 rules, pure and shared with the future live runtime: session rules anchored to the live schedule, triggers, entry checks (15 s quote freshness, spread, split factor, stop distance), next-open entry fill, and conservative position management (forced flatten, then stop, then trailing). |
+| `strategies/indicators.py` | Incremental ATR and same-slot volume history; gaps are skipped, never filled. |
+| `risk/sizing.py` | `RiskConfig` and pure position sizing: risk %, slot cash, settled cash, liquidity cap. |
+| `backtest/runner.py` | `OrbSymbolRunner`: the single per-symbol driver. Refuses incomplete bars and resets at integrity segment changes (fresh warm-up). |
+| `backtest/data_access.py` | `ResearchDataAccess`: the only experiment data path (`EligibleBarReader` plus the holdout guard). |
+| `backtest/quotes.py` | `QuoteCache`: quote snapshots only at decision and exit times, batched per timestamp, insert-only cache. |
+| `backtest/fill_model.py`, `costs.py`, `fees.py` | Position paths; pricing under each cost scenario in raw dollars; the date-versioned SEC/FINRA fee schedule. |
+| `backtest/engine.py` | Data pass, the per-signal ledger, and portfolio simulation, in global time order. |
+| `backtest/service.py`, `run.py` | Run provenance and persistence, artifacts, the dev and walk-forward orchestration, and the CLI. |
+| `experiments/holdout.py`, `walkforward.py` | The locked holdout (reserved for M8) and the development period; rolling 6/2 folds; train-only selection. |
+| `analytics/metrics.py` | Metrics in $ and R net of costs, drawdowns, cost breakdown, deterministic bootstrap CI. |
 | `api/freshness.py` | Computes fresh, stale or unavailable at request time for the live probe and the stored series. |
-| `api/` | `create_app()` with injected settings, sessions, clock and calendar. `/api/status` reports components that are not built as `not_implemented` and never invents values. M2 adds `/api/market-data/freshness`, `/api/market-data/boundaries`, `/api/universes` and `/api/universes/{name}`. |
+| `api/` | `create_app()` with injected settings, sessions, clock and calendar. `/api/status` reports components that are not built as `not_implemented` and never invents values. M2 adds `/api/market-data/freshness`, `/api/market-data/boundaries`, `/api/universes` and `/api/universes/{name}`. M3 adds `/api/backtests`, `/api/backtests/{id}`, `/api/backtests/{id}/equity` and `/api/backtests/holdout`. |
 
-## Database (Alembic `0001`–`0003`)
+## Database (Alembic `0001`–`0004`)
 
 - **`events`:** the append-only audit spine. A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`. Indexed by `ts`, `type`, `symbol`, `trade_intent_id`, `order_id` and `experiment_id`.
 - **`bot_state`:** a single row (`CHECK id = 1`) holding pause and new-entry state, the engine heartbeat and the next job.
@@ -56,6 +67,8 @@ means an API or UI restart never interrupts the engine.
 - **`bar_ingestions`** (migration `0002`): one row per backfill, holding request, provider, feed, counts (written, rejected, expected, missing), per-symbol quality and any error.
 - **`universes`** (migration `0003`): frozen symbol universes with rules, ranked members, funnel, exclusion lists, input provenance, `content_hash` and `symbols_hash`. A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`. Each name can be used only once.
 - **`market_data_freshness`** (migration `0003`): the latest probe observation per provider, feed, symbol and timeframe: bar start, received time, checked time and last error. Freshness itself is computed at read time.
+- **`quote_snapshots`** (migration `0004`): insert-only quote cache, one row per (symbol, time, maximum age), including "no quote" results.
+- **`backtest_runs`** (migration `0004`): one row per backtest or walk-forward run with every provenance hash, metrics, artifact sha256s and `results_hash`. Updates are allowed only while running; afterwards the row is immutable and can never be deleted.
 - **`config_snapshots`:** content-addressed (sha256 of canonical JSON) immutable configuration.
 
 All timestamps are `timestamptz`. Money columns use `NUMERIC(18,6)` by convention, though no

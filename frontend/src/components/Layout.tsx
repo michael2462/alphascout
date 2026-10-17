@@ -18,7 +18,7 @@ export const NAV = [
   { to: "/research", label: "Research", icon: Search, milestone: "M4" },
   { to: "/predictions", label: "Predictions", icon: LineChart, milestone: "M5" },
   { to: "/trading", label: "Live Trading", icon: Activity, milestone: "M7" },
-  { to: "/analytics", label: "Analytics", icon: BarChart3, milestone: "M3" },
+  { to: "/analytics", label: "Analytics", icon: BarChart3, milestone: null },
   { to: "/experiments", label: "Experiments", icon: FlaskConical, milestone: "M8" },
   { to: "/journal", label: "Trade Journal", icon: BookOpen, milestone: "M7" },
   { to: "/settings", label: "Settings", icon: Settings, milestone: null },

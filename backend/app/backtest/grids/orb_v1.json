@@ -1,0 +1,11 @@
+{
+  "name": "orb_v1_grid",
+  "description": "Predeclared M3 walk-forward grid (2 x 2 x 2 = 8 configs). Fixed before any results were seen.",
+  "base": {},
+  "vary": {
+    "orb.breakout_buffer": [0.0005, 0.001],
+    "orb.volume_multiplier": [1.5, 2.0],
+    "orb.trail_atr_mult": [1.0, 1.5]
+  },
+  "selection": {"metric": "expectancy_r", "min_trades": 50}
+}
