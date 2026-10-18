@@ -34,8 +34,6 @@ from app.analytics.metrics import equity_metrics, trade_metrics
 from app.backtest.data_access import ResearchDataAccess
 from app.backtest.engine import collect_days, run_portfolio, superset_config
 from app.backtest.quotes import QuoteCache
-from app.market_data.alpaca import AlpacaMarketData
-from app.market_data.provider import MarketDataProvider
 from app.backtest.run import DEFAULT_GRID, expand_grid
 from app.backtest.service import _sessions_between, code_version
 from app.config.settings import Settings, get_settings
@@ -44,8 +42,10 @@ from app.core.joblock import hold_heavy_job
 from app.db.models import BacktestRun
 from app.db.session import make_engine, make_session_factory
 from app.experiments.holdout import assert_development
+from app.market_data.alpaca import AlpacaMarketData
 from app.market_data.integrity import EligibleBarReader
 from app.market_data.parquet_store import ParquetBarStore
+from app.market_data.provider import MarketDataProvider
 from app.obs.logging import configure_logging, get_logger
 from app.strategies.research_gate import StaticGate
 from app.strategies.selection import DECISION_ET, SelectionConfig, SelectionRow, rank_in_play
@@ -476,7 +476,13 @@ def portfolio_arms(
 
 
 def out_dir(settings: Settings, cfg: SelectionConfig, run_id: int) -> Path:
-    d = Path(settings.data_dir) / "research" / "sip" / f"{cfg.name}_run{run_id}"
+    # One directory per variant: the name alone is shared by the sensitivity variants.
+    d = (
+        Path(settings.data_dir)
+        / "research"
+        / "sip"
+        / f"{cfg.name}_{cfg.method}_top{cfg.top_n}_{cfg.config_hash[:8]}_run{run_id}"
+    )
     d.mkdir(parents=True, exist_ok=True)
     return d
 

@@ -8,6 +8,21 @@ recorded in every output manifest.
 
 **Freeze log**
 - 2026-10-18: protocol frozen. Protocol hash: `b6484dbf3869fad18cd5eebff7f633d73726e4bb235f0a1989930ab9a978da1e`.
+- 2026-10-18, commit 5fa0b32, after the first evaluation attempt aborted in the portfolio step
+  (the S1 portfolio reaches signals Strategy A never quoted; the offline quote cache missed one
+  snapshot) and before any S1 result was written or read: `sip.py` gained `--online-quotes`
+  (free Alpaca quote reads into the insert-only cache) and writes the ledger report before
+  the portfolio block. No contrast, parameter or statistic changed. Protocol hash of that
+  state: `11424d96446a0b799b4ca7deafd16d1bd35625ce764fdf68046588c91a627233`.
+- 2026-10-18, disclosure and correction. The build wrote all four selection variants into one
+  directory (the path used only the shared config name), so the last variant written (two-bar
+  opening volume, top 20) overwrote the others, and the evaluation that followed computed
+  every block, including the one labelled primary, on that two-bar table. **Those numbers were
+  read before the error was found.** They are kept at
+  `data/research/sip/orb-sip-v1_run9_superseded_mixed_variants/` for the record and are not
+  the primary result. The one-bar/top-20 primary result has not been computed or seen. Fix:
+  one directory per variant (method, top_n and config hash in the path); imports re-sorted.
+  No contrast, parameter or statistic changed. New protocol hash: `d02d2caced95e40b8c99c2f6126e44832103854629cb3d36b8d2a6da34a820b0`.
 
 ## Labels that apply to every result
 
