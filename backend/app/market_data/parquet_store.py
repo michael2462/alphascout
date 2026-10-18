@@ -22,6 +22,21 @@ import pyarrow.parquet as pq
 from app.core.clock import require_aware
 from app.domain.market import Adjustment, Bar, Feed
 
+# Every connection is bounded. DuckDB's default lets each connection claim 80% of RAM; several
+# processes doing that on one host failed on small allocations (2026-10-18). Results do not
+# depend on these settings: every query here is sorted explicitly.
+DUCKDB_MEMORY_LIMIT = "1GB"
+DUCKDB_THREADS = 2
+
+
+def _connect() -> duckdb.DuckDBPyConnection:
+    con = duckdb.connect()
+    con.execute(f"SET memory_limit='{DUCKDB_MEMORY_LIMIT}'")
+    con.execute(f"SET threads={DUCKDB_THREADS}")
+    con.execute("SET preserve_insertion_order=false")
+    return con
+
+
 _SYMBOL = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
 
 SCHEMA = pa.schema(
@@ -114,7 +129,7 @@ class ParquetBarStore:
         if not any(directory.glob("*.parquet")):
             return []
         glob = (directory / "*.parquet").as_posix()
-        with duckdb.connect() as con:
+        with _connect() as con:
             con.execute("SET TimeZone='UTC'")
             table = con.execute(
                 "SELECT start, open, high, low, close, volume, trade_count, vwap "
@@ -132,7 +147,7 @@ class ParquetBarStore:
         if not any(directory.glob("*.parquet")):
             return []
         glob = (directory / "*.parquet").as_posix()
-        with duckdb.connect() as con:
+        with _connect() as con:
             con.execute("SET TimeZone='UTC'")
             table = con.execute(
                 "SELECT start FROM read_parquet(?) WHERE start >= ? AND start < ? ORDER BY start",
@@ -145,7 +160,7 @@ class ParquetBarStore:
         if not files:
             return []
         glob = (self.root / "bars" / "**" / "*.parquet").as_posix()
-        with duckdb.connect() as con:
+        with _connect() as con:
             con.execute("SET TimeZone='UTC'")
             table = con.execute(
                 "SELECT provider, feed, tf::INTEGER AS tf, adj, symbol, "
@@ -199,7 +214,7 @@ def _to_table(bars: list[Bar], received_at: datetime) -> pa.Table:
 
 def _dedupe_keep_latest(table: pa.Table) -> pa.Table:
     """One row per bar start; the most recently received version wins."""
-    with duckdb.connect() as con:
+    with _connect() as con:
         con.register("t", table)
         result: pa.Table = con.execute(
             "SELECT * EXCLUDE (rn) FROM ("

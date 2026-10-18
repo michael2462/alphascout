@@ -19,6 +19,7 @@ from app.backtest.quotes import QuoteCache
 from app.backtest.service import RunContext, run_dev, run_walkforward
 from app.config.settings import get_settings
 from app.core.calendar import MarketCalendar
+from app.core.joblock import hold_heavy_job
 from app.db.session import make_engine, make_session_factory
 from app.experiments.walkforward import SelectionRule
 from app.market_data.alpaca import AlpacaMarketData
@@ -53,6 +54,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - thin C
 
     settings = get_settings()
     configure_logging(settings.log_level)
+    hold_heavy_job("backtest", Path(settings.data_dir))
     sessions = make_session_factory(make_engine(settings.database_url.get_secret_value()))
     provider = None
     if not args.offline:

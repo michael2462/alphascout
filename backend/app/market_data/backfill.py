@@ -16,12 +16,14 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config.settings import get_settings
 from app.core.calendar import MarketCalendar
 from app.core.clock import Clock, SystemClock
+from app.core.joblock import hold_heavy_job
 from app.db.models import BarIngestion, IngestionStatus, Severity
 from app.db.session import make_engine, make_session_factory
 from app.domain.market import Adjustment, Feed
@@ -271,6 +273,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - thin C
 
     settings = get_settings()
     configure_logging(settings.log_level)
+    hold_heavy_job("backfill", Path(settings.data_dir))
     if not settings.market_data_configured:
         print(
             "Alpaca credentials are not set in the root .env; market data unavailable.",
