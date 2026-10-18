@@ -9,6 +9,11 @@
 3. `run_portfolio`: one virtual account (cash_t1, max positions, daily loss limit) takes the
    same triggers in time order.
 
+Strategy B passes a `SignalGate` (the pre-market research gate). It is consulted only once a
+signal has passed every deterministic check, so it never changes what A would do with the
+signals it keeps; a gate rejection never uses capacity. With `gate=None` (Strategy A) the code
+path is exactly M3's.
+
 Triggers are processed in global time order, so all quotes needed at one timestamp are
 fetched in one batched request (through `QuoteSource`), and only where they are needed.
 """
@@ -31,6 +36,7 @@ from app.obs.logging import get_logger
 from app.risk.sizing import size_position
 from app.strategies.config import OrbConfig
 from app.strategies.orb import EntryPlan, QuoteView, Rejection, Trigger, plan_entry
+from app.strategies.research_gate import PASS, SignalGate
 
 log = get_logger("backtest.engine")
 
@@ -222,6 +228,7 @@ def run_ledger(
     cfg: BacktestConfig,
     quotes: QuoteSource,
     sessions: set[date] | None = None,
+    gate: SignalGate | None = None,
 ) -> LedgerResult:
     orb, risk = cfg.orb, cfg.risk
     equity = float(risk.initial_capital)
@@ -254,6 +261,11 @@ def run_ledger(
                     risk,
                 )
                 if shares >= 1:
+                    verdict = PASS if gate is None else gate.decide(trig.symbol, trig.session)
+                    if verdict != PASS:
+                        # Sticky for the symbol-day: the gate is decided once before the open.
+                        out.signals.append(_signal(trig, f"research_{verdict}"))
+                        continue
                     entries.append(res)
                     out.signals.append(_signal(trig, "entered"))
                     continue
@@ -308,6 +320,7 @@ def run_portfolio(
     scenario: CostScenario,
     sessions: Sequence[date],
     start_equity: float,
+    gate: SignalGate | None = None,
 ) -> PortfolioResult:
     orb, risk = cfg.orb, cfg.risk
     res = PortfolioResult(scenario=scenario.name)
@@ -386,6 +399,9 @@ def run_portfolio(
                 shares = size_position(*sizing, cash, risk)
                 if shares < 1:
                     res.skipped["insufficient_settled_cash"] += 1
+                    continue
+                if gate is not None and (verdict := gate.decide(sym, session)) != PASS:
+                    res.skipped[f"research_{verdict}"] += 1
                     continue
                 xq = quotes.get_many([_exit_key(day, e.path, orb)])[_exit_key(day, e.path, orb)]
                 costed = cost_path(e.plan, e.path, shares, xq, scenario, session)
