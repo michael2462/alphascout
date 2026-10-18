@@ -43,6 +43,12 @@ def expand_grid(spec: dict[str, Any]) -> tuple[list[BacktestConfig], SelectionRu
     return configs, SelectionRule(**spec.get("selection", {}))
 
 
+def research_access(data_dir: Path, calendar: MarketCalendar) -> ResearchDataAccess:
+    """The only sanctioned construction of the raw store: wrapped in `EligibleBarReader` and the
+    holdout-guarded `ResearchDataAccess`. Experiments import this instead of the store."""
+    return ResearchDataAccess(EligibleBarReader(ParquetBarStore(data_dir)), calendar)
+
+
 def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - thin CLI wrapper
     p = argparse.ArgumentParser(description="ORB backtests on the frozen m2-dev universe")
     p.add_argument("mode", choices=["dev", "walkforward"])
@@ -70,7 +76,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - thin C
     cal = MarketCalendar()
     ctx = RunContext(
         sessions=sessions,
-        access=ResearchDataAccess(EligibleBarReader(ParquetBarStore(settings.data_dir)), cal),
+        access=research_access(Path(settings.data_dir), cal),
         quotes=QuoteCache(sessions, provider),
         calendar=cal,
         artifacts_root=Path(settings.data_dir) / "backtests",

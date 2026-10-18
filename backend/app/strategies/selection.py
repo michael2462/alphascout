@@ -11,13 +11,14 @@ Feasibility note: the 09:30 SIP bar is visible 15 minutes late on the Alpaca Bas
 until real-time SIP is available; see `DECISION_ET` and the plan.
 """
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.db.repositories import canonical_hash
 from app.strategies.research_gate import PASS, REJECT
 
 DECISION_ET = time(9, 35)
@@ -38,7 +39,10 @@ class SelectionConfig(BaseModel):
 
     @property
     def config_hash(self) -> str:
-        return canonical_hash(self.snapshot())
+        # Same canonical form as app.db.repositories.canonical_hash; strategy code stays free
+        # of database imports (architecture rule).
+        blob = json.dumps(self.snapshot(), sort_keys=True, separators=(",", ":"), default=str)
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)

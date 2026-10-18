@@ -34,7 +34,7 @@ from app.analytics.metrics import equity_metrics, trade_metrics
 from app.backtest.data_access import ResearchDataAccess
 from app.backtest.engine import collect_days, run_portfolio, superset_config
 from app.backtest.quotes import QuoteCache
-from app.backtest.run import DEFAULT_GRID, expand_grid
+from app.backtest.run import DEFAULT_GRID, expand_grid, research_access
 from app.backtest.service import _sessions_between, code_version
 from app.config.settings import Settings, get_settings
 from app.core.calendar import ET, MarketCalendar
@@ -43,8 +43,6 @@ from app.db.models import BacktestRun
 from app.db.session import make_engine, make_session_factory
 from app.experiments.holdout import assert_development
 from app.market_data.alpaca import AlpacaMarketData
-from app.market_data.integrity import EligibleBarReader
-from app.market_data.parquet_store import ParquetBarStore
 from app.market_data.provider import MarketDataProvider
 from app.obs.logging import configure_logging, get_logger
 from app.strategies.research_gate import StaticGate
@@ -505,7 +503,7 @@ def cmd_build(args: argparse.Namespace, settings: Settings, sessions: sessionmak
         u = load_universe(s, UNIVERSE)
         symbols, universe_hash = list(u.symbols), u.content_hash
     first, last = canon.folds[0]["test_start"], canon.folds[-1]["test_end"]
-    access = ResearchDataAccess(EligibleBarReader(ParquetBarStore(settings.data_dir)), cal)
+    access = research_access(Path(settings.data_dir), cal)
     lookback = max(c.lookback_sessions for c in (PRIMARY, *SENSITIVITY))
     volumes = build_volumes(access, cal, symbols, first, last, lookback)
     in_range = _sessions_between(cal, first, last)
@@ -629,7 +627,7 @@ def cmd_evaluate(
         cal = MarketCalendar()
         with sessions() as s:
             symbols = list(load_universe(s, UNIVERSE).symbols)
-        access = ResearchDataAccess(EligibleBarReader(ParquetBarStore(settings.data_dir)), cal)
+        access = research_access(Path(settings.data_dir), cal)
         provider = None
         if args.online_quotes:
             assert settings.alpaca_api_key_id and settings.alpaca_api_secret_key

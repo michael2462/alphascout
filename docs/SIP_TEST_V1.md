@@ -24,6 +24,13 @@ recorded in every output manifest.
   one directory per variant (method, top_n and config hash in the path); imports re-sorted.
   No contrast, parameter or statistic changed. New protocol hash: `d02d2caced95e40b8c99c2f6126e44832103854629cb3d36b8d2a6da34a820b0`.
 
+- 2026-10-18, after the primary result was computed and read (hash `d02d2cac…`): two
+  architecture tests failed on the new modules (strategy code imported `app.db`; experiment
+  code imported the raw bar store). Fixed by hashing locally with the identical canonical form
+  (`SelectionConfig.config_hash` values unchanged, so variant directories are unchanged) and
+  by taking the holdout-guarded access from the CLI wiring factory. No contrast, parameter,
+  statistic or output changed. Hash of the committed state: `51bd17ac706cecf96729f9776e181b5a24069afff9eae767183aa31a6a5daa62`.
+
 ## Labels that apply to every result
 
 1. **Preliminary development evidence.** The data (run 9's out-of-sample ledger, results hash
@@ -104,3 +111,37 @@ N = 20, one bar, whatever the table says.
   run because it is free, but no claim is made.
 - `not_supported` → selection by opening volume does not improve ORB trade quality on this
   data; the paper's mechanics (S2) are not pursued on that basis alone.
+
+## Result (2026-10-18; protocol hash `d02d2cac…`, primary one-bar / top 20)
+
+**Verdict: `not_supported`.** Labels: preliminary development evidence (data examined once
+before by features-test-v1); retrospective reconstruction, not executable live on the Alpaca
+Basic feed.
+
+| Half | Signals | S1 kept (retention) | S1 per session (p50) | mean R all → kept | C1 kept−vetoed (95% CI), p | C2 vs session-matched random, p | C3 vs liquidity-matched, p |
+|---|---|---|---|---|---|---|---|
+| Screening (folds 1–3), net | 7,402 | 713 (9.6%) | 6 | −0.110 → −0.054 | +0.062 (+0.004, +0.123), 0.019 (Holm 0.042) | 0.014 (Holm 0.042) | +0.005/avail, 0.068 (Holm 0.068) |
+| Confirmation (folds 4–6), net | 6,881 | 680 (9.9%) | 5 | −0.124 → −0.132 | −0.009 (−0.070, +0.051), 0.62 | 0.39 | 0.40 |
+| Screening, gross | 7,402 | 713 | 6 | +0.020 → +0.060 | +0.045 (−0.014, +0.105), 0.070 | 0.066 | 0.043 |
+| Confirmation, gross | 6,881 | 680 | 5 | −0.001 → −0.019 | −0.020 (−0.082, +0.042), 0.73 | 0.57 | 0.30 |
+
+Reading: in the first six months the selected names' trades were better than the rest by
+about 0.06R and better than a random selection of the same size, but the liquidity-matched
+control was not beaten after Holm, and **nothing replicates in the second six months**, where
+the selected trades are slightly worse than average. Gross R shows the same pattern. The
+screening-half signal is consistent with the related feature's "confirm-only" sign in
+features-test-v1: a few hundredths of R that does not hold across halves.
+
+**Sensitivity (reported whole, not selected):** top 10 and top 40 show nothing in either
+half; the two-bar top-20 variant is `screen_only` (screening C1 +0.068, p 0.013; confirmation
+−0.014). Those two-bar numbers are the ones read by mistake before the directory fix.
+
+**Portfolio ($3,000, 2 trades a day, descriptive):** S1 488 trades vs A 500. Baseline
+costs: E[R] −0.140 (CI −0.210, −0.067) vs −0.161; net −$432 vs −$501; max drawdown 14.4% vs
+16.7%. Conservative: −0.250 vs −0.302. Optimistic: −0.078 vs −0.087. Recomputed A equals run 9
+in all three scenarios. S1 reaches 854 signals A never quoted; their entry quotes were fetched
+from Alpaca into the insert-only cache (free).
+
+**Interpretation rule applied:** `not_supported` → selection by opening relative volume does
+not improve ORB trade quality on this data beyond chance; the paper's mechanics (S2) are not
+pursued on that basis alone.

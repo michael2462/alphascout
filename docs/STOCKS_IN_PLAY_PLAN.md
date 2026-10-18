@@ -186,3 +186,12 @@ at once.
 | 5 | If S1 holds prospectively: AI second layer per §6 | about $1–2/day | Your approval |
 
 Not in scope now: S2 (paper mechanics, long/short), Kronos, any paid call, any commit.
+
+## Outcome (2026-10-18)
+
+The frozen test (`sip-test-v1`) returned **`not_supported`**: a +0.06R kept-vs-vetoed effect in
+the screening half that did not replicate in the confirmation half, with the liquidity-matched
+control not beaten after Holm. Full table in [SIP_TEST_V1.md](SIP_TEST_V1.md). The portfolio
+with selection was modestly less negative than A (baseline −0.140R vs −0.161R per trade) but
+remains a losing strategy. Step 4 (prospective shadow) is therefore optional and makes no
+claim; step 5 (the AI layer on S1) is not justified by S1 alone.
