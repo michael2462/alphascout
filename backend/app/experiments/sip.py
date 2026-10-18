@@ -34,6 +34,8 @@ from app.analytics.metrics import equity_metrics, trade_metrics
 from app.backtest.data_access import ResearchDataAccess
 from app.backtest.engine import collect_days, run_portfolio, superset_config
 from app.backtest.quotes import QuoteCache
+from app.market_data.alpaca import AlpacaMarketData
+from app.market_data.provider import MarketDataProvider
 from app.backtest.run import DEFAULT_GRID, expand_grid
 from app.backtest.service import _sessions_between, code_version
 from app.config.settings import Settings, get_settings
@@ -416,7 +418,10 @@ def portfolio_arms(
     symbols: Sequence[str],
     canon: Canonical,
     selected: set[tuple[str, date]],
+    provider: MarketDataProvider | None = None,
 ) -> dict[str, Any]:
+    """S1 frees capacity, so its portfolio reaches signals A never quoted; `provider` (free
+    Alpaca reads) fills those few quote snapshots into the insert-only cache. Offline otherwise."""
     grid, _ = expand_grid(json.loads(DEFAULT_GRID.read_text(encoding="utf-8")))
     by_hash = {c.config_hash: c for c in grid}
     plans = [(f, by_hash[str(f["selected_config"])]) for f in canon.folds]
@@ -424,7 +429,7 @@ def portfolio_arms(
     days = collect_days(
         symbols, access, superset_config([c.orb for c in grid]), calendar, first, last
     )
-    quotes = QuoteCache(sessions, None)  # offline: every quote is cached
+    quotes = QuoteCache(sessions, provider)
     decisions = {
         (d.symbol, d.session): ("pass" if (d.symbol, d.session) in selected else "reject")
         for d in days
@@ -463,6 +468,7 @@ def portfolio_arms(
             )
         res["A_matches_canonical"] = True
         out[sc_name] = res
+    out["quotes"] = {"requests": quotes.requests, "cache_hits": quotes.hits}
     return out
 
 
@@ -610,15 +616,26 @@ def cmd_evaluate(
             },
             "verdict": led["verdict"],
         }
+    report["provenance"] = _provenance(backend_root)
+    path = out_dir(settings, PRIMARY, args.run) / "evaluation.json"
+    path.write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")  # ledger first
     if args.portfolio:
         cal = MarketCalendar()
         with sessions() as s:
             symbols = list(load_universe(s, UNIVERSE).symbols)
         access = ResearchDataAccess(EligibleBarReader(ParquetBarStore(settings.data_dir)), cal)
-        report["portfolio"] = portfolio_arms(sessions, access, cal, symbols, canon, selected)
-    report["provenance"] = _provenance(backend_root)
-    path = out_dir(settings, PRIMARY, args.run) / "evaluation.json"
-    path.write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
+        provider = None
+        if args.online_quotes:
+            assert settings.alpaca_api_key_id and settings.alpaca_api_secret_key
+            provider = AlpacaMarketData(
+                settings.alpaca_api_key_id.get_secret_value(),
+                settings.alpaca_api_secret_key.get_secret_value(),
+                settings.alpaca_data_plan,
+            )
+        report["portfolio"] = portfolio_arms(
+            sessions, access, cal, symbols, canon, selected, provider
+        )
+        path.write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
     print(
         json.dumps({k: v for k, v in report.items() if k != "sensitivity"}, indent=1, default=str)
     )
@@ -633,6 +650,9 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - thin C
         sp = sub.add_parser(name)
         sp.add_argument("--run", type=int, default=9)
     sub.choices["evaluate"].add_argument("--portfolio", action="store_true")
+    sub.choices["evaluate"].add_argument(
+        "--online-quotes", action="store_true", help="fetch missing entry quotes (free Alpaca)"
+    )
     args = p.parse_args(argv)
     settings = get_settings()
     configure_logging(settings.log_level)
