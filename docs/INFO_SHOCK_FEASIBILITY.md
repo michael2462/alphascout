@@ -134,3 +134,130 @@ Three commits, each passing the suite on its own, oldest dependency first (`feat
 Before each commit: the pre-push audit script (denylist, credential scan, `.env` and `data/`
 ignored), lint, mypy and the full suite at that commit's tree. Nothing is pushed until the
 three commits are reviewed. The `data/research/` outputs stay uncommitted artifacts, as before.
+
+## 6. Phase 1a implementation (approved 2026-10-19; completed the same day)
+
+Code: `backend/app/shock/` (config, store, symbols, bars, news, filings, universe, events,
+coverage, run) with `backend/tests/unit/test_shock.py`. Protocol constants are frozen in
+`config.py`; protocol sha256 `bb694eaf2ac05003675c1d82705135ca044a9fc2c5512a45448875108f88c2b4`
+is recorded in the store manifest. Data: `data/research/shock/` (uncommitted artifacts).
+
+- **Write-once store.** Every file is written once, zstd parquet or raw JSON/text, and its
+  sha256, size and row count go into `manifest.json`; a second write to a path is an error and
+  `python -m app.shock.run verify` re-hashes everything. DuckDB connections are bounded (1 GB,
+  two threads, spill directory inside the store). The whole pipeline runs under the heavy-job
+  lock, one step at a time.
+- **Window.** Bars from 2017-07-03 (warm-up) and the study 2018-01-02 → 2024-09-30, asserted to
+  end before the first development session (2024-10-16); the M8 holdout is never reachable.
+- **Enumeration.** Active and inactive asset masters plus every symbol named in a
+  corporate-action record (by type) and, after the news pull, every plain symbol tagged in
+  news. Eligible: plain `^[A-Z]{1,5}$`, not known OTC, name not matching the non-common pattern
+  (warrants, units, ETFs, ETNs, preferreds, notes, trusts, funds, SPAC shells, rights, CVRs),
+  and for symbols with no master record and no name, four letters or a class-share fifth letter
+  (A, B, K): the Nasdaq fifth-letter conventions mark funds (X), foreign OTC (F), ADRs (Y),
+  bankruptcies (Q), warrants (W), units (U), rights (R), preferreds (P) and when-issued (V).
+  Result of the first pass: 45,414 candidates, **10,208 eligible** (5,772 with a name, 4,116
+  known only from corporate actions). Correction logged in the manifest: the first candidate
+  table (built without the fifth-letter rule, 17,195 eligible, dominated by mutual-fund
+  dividend records) was removed before any bar was pulled; the raw responses were kept.
+- **Universe rule** (previous close ≥ $5, 20-session median dollar volume ≥ $2M, ≥ 60 prior
+  bars in the integrity segment, segments split at holes > 30 calendar days) and **shock rule**
+  (|close-to-close return| ≥ 2 × trailing 14-session ATR in return units, split-adjusted) are
+  computed in SQL from the session's own and earlier bars only. The event tables carry no
+  forward-looking column; a test mutates every bar after a shock session and asserts that
+  membership and the shock row are unchanged, and the writer refuses column names that look
+  forward.
+- **Classification in 1a:** 8-K items 1.01, 1.03, 2.02, 5.02, 7.01, 8.01 accepted in
+  (previous session 16:00 ET, session 16:00 ET], or a Benzinga item created in that window
+  tagging at most three symbols and not edited after the cutoff. The novelty score from
+  `features-v1` is **not** applied in 1a; it is listed for 1b.
+- **Steps and order:** enumerate → bars (raw and split-adjusted, 100 symbols a request) → news
+  (universe-wide, UTC day by day, month files) → finalize (news-tagged symbols, their bars,
+  merge) → filings (current ticker map, EDGAR historical name list, submissions index for every
+  mapped CIK) → universe → events and classification → coverage report. The report is counts
+  only and states so.
+
+## 7. Phase 1a result (2026-10-19)
+
+Pipeline run time 3 h 15 min, sequential under the heavy-job lock, bounded memory. Store:
+341 write-once files, 1.55 GB, every sha256 re-verified at the end (`manifest_mismatches: []`).
+Full report: `data/research/shock/coverage/COVERAGE_1.md`, `coverage_1.json`, `extra_1.json`,
+`stability_1.json`. No outcome was computed; every event-table column is same-session.
+
+### 7.1 What was built
+
+| Layer | Result |
+|---|---|
+| Candidates | 48,053 symbols from the asset masters, 13 corporate-action types and news tags; 11,886 eligible; 10,078 have daily bars |
+| Bars | 11.32M symbol-sessions × 2 adjustments, 2017-07-03 → 2024-09-30 (1,823 sessions); raw and split-adjusted row counts equal; no chunk request rejected |
+| Universe | 2,730–3,350 members per session (about a third each in the large ≥ $50M, mid ≥ $10M and small ADV tiers); 10,080 integrity segments for 10,078 symbols (only two symbols show a hole) |
+| Shocks | 84,582 member-sessions at ≥ 2 ATR: 39,233 positive (screening 20,280, confirmation 18,953) and 45,349 negative; median move 8.0%, 2.5 ATR |
+| News | 1,341,950 Benzinga items 2017-11 → 2024-09; 90–96% of each year's members have at least one symbol-specific item |
+| Filings | 5,673 CIKs, all found on EDGAR; 3.35M filings indexed; 36–46k 8-Ks a year in the window, 11–14k with Item 2.02 |
+| Classification | INFO share of positive shocks 49% (screening) and 55% (confirmation); 8-K-based 25–27% among shocks with a CIK; earnings 8-Ks about 3,000 per half |
+
+### 7.2 Reliability measurements
+
+- **Survivorship, measured.** A survivors-only universe (symbols active today) would miss
+  **33% of 2018 member-sessions**, 29% in 2019, 27% in 2020, 26% in 2021, 21% in 2022, 16% in
+  2023, 13% in 2024, and 34% → 13% of the shocks. The point-in-time universe contains them.
+  Members whose series ends within the window: 25% of 2018 member-sessions down to 1.5% in 2024.
+- **Enumeration of late delistings held up.** The share of members whose series ends in a given
+  year is steady: 5.4% (2018), 5.1%, 3.9%, 7.7% (2021, de-SPAC era), 5.9%, **5.7% (2023)**, 3.1%
+  for the nine months of 2024. No cliff appears in 2023–2024, where the asset master is nearly
+  empty, so the news-tag and corporate-action enumeration recovered those names. Completeness
+  cannot be proven against an external list, so the label stays "measured residual
+  survivorship", not "clean".
+- **Nameless symbols are operating companies, not funds.** 2,041 symbols with no master record
+  and no name supply 19% of member-sessions and 19% of shocks. Their largest members are DFS,
+  ENV, GTLS, BGNE, ITCI, K, EXAS, BPMC, JWN, LBRDA: companies delisted after the window (2025
+  mergers), confirming the master's gap. 1,887 of the 2,041 have symbol-specific news.
+- **Point-in-time news.** Edit rates are 35–67% of items, but the median and 90th-percentile
+  edit lag is **one second** (16 s at p90 in 2022); edits later than one day are 0.0% in every
+  year. Only 97 of 84,582 shocks had any item edited after the 16:00 cutoff. The latest-version
+  text is therefore a faithful record of what was visible at the cutoff for practical purposes.
+- **Point-in-time filings.** Acceptance instants use the M4-verified rule; 59–71% of 8-Ks are
+  accepted outside regular hours, so the (previous 16:00, 16:00] window is the right unit.
+- **Immutability.** A re-pull of 26,035 raw bar rows for 20 random member symbols after the
+  build was identical row for row. The stored copy remains the reference, because Alpaca has
+  revised series before (FIG).
+
+### 7.3 Limitations that remain
+
+1. **8-K coverage is 72% (2018) → 88% (2024) of member-sessions.** The gap is the nameless
+   symbols: SEC's ticker map is current-only and a name is needed for the historical list.
+   Their shocks are classified from news only (INFO share 45–52%, versus 50–55% with a CIK), so
+   the NO-INFO arm there is noisier. Remedy, free, about half a day: SEC fails-to-deliver files
+   (twice monthly, 2017–2024) carry CUSIP, symbol and company name, giving a point-in-time
+   symbol → name → CIK path for delisted names.
+2. **Pre-2018 delistings are absent**; the study window starts 2018 for that reason.
+3. **Novelty is not applied yet.** INFO-by-news in 1a is "specific item created in the window
+   and not edited after the cutoff"; the `features-v1` TF-IDF novelty threshold is part of the
+   1b protocol, with the 1a definition kept as a reported sensitivity.
+4. **No historical spreads, borrow flags or halts.** Costs in 1b are the predeclared tier
+   proxies; shortability is unknown historically; halted sessions appear as missing bars.
+5. **Event density.** The median session has 14 positive shocks and the 90th percentile 47
+   (727 at the 2020 peak), far more than a $3,000 portfolio can hold. Any live version is a
+   selection problem among same-day events, which is where the AI Opportunity Analyst's
+   ranking would be measured against the deterministic and numeric arms.
+
+### 7.4 Verdict and the cost of phase 1b
+
+**The dataset is reliable enough to justify the outcome experiment as a screen**, under the
+labels above. It is free, survivorship-controlled by measurement, point-in-time in its two
+information sources, immutable and hashed, and large: about 20,000 positive shocks per half,
+roughly half INFO, enough to detect differences of a few tenths of a percent per trade at
+three horizons after Holm.
+
+Phase 1b, if approved, needs:
+
+| Item | Estimate |
+|---|---|
+| Implementation (forward returns at H1/H3/H5 from the stored split-adjusted bars, entry at the next open with tier spread + 5 bps + dated fees, matched controls by shock-size decile × liquidity tier, session-block bootstrap and Holm reused from `sip.py`, novelty from `features-v1`, verdict rule, unit tests, freeze document and hash) | 1.5–2 working days |
+| Optional CIK remedy via SEC fails-to-deliver files | 0.5 day, free |
+| Compute | Outcomes and statistics under one hour; novelty over 1.34M items 1–2 hours, bounded, sequential |
+| Data and money | No new data, no paid API call, no model call; about 0.5 GB more disk |
+| Rules | Protocol frozen and hashed before any forward return is computed; one read of each half; every result reported; negative shocks tabulated unexecuted; Strategy A, canonical runs and the holdout untouched |
+
+The parallel intraday track (`mim-test-v1`, SPY/QQQ 5-minute bars) is unaffected by this
+dataset and remains behind the same approval gate.
