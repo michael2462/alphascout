@@ -99,6 +99,17 @@ class ShockStore:
         self._record(rel, path, rows, extra)
         return path
 
+    def write_bytes(self, rel: str, blob: bytes, **extra: Any) -> Path:
+        path = self.path(rel)
+        if path.exists() or rel in self.manifest()["files"]:
+            raise WriteOnceError(f"{rel} already exists")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_bytes(blob)
+        tmp.replace(path)
+        self._record(rel, path, None, extra)
+        return path
+
     def write_text(self, rel: str, text: str, **extra: Any) -> Path:
         path = self.path(rel)
         if path.exists() or rel in self.manifest()["files"]:
@@ -107,6 +118,25 @@ class ShockStore:
         path.write_text(text, encoding="utf-8")
         self._record(rel, path, None, extra)
         return path
+
+    def retract(self, rel: str, why: str) -> None:
+        """Remove a recorded file and log the correction (sha256, time, reason) in the
+        manifest. The only sanctioned way to replace a derived file; raw data is never
+        retracted after anything was derived from it."""
+        m = self.manifest()
+        info = m["files"].pop(rel)
+        self.path(rel).unlink(missing_ok=True)
+        m.setdefault("meta", {}).setdefault("corrections", []).append(
+            {
+                "at": datetime.now(UTC).isoformat(),
+                "file": rel,
+                "sha256_removed": info["sha256"],
+                "why": why,
+            }
+        )
+        tmp = self.manifest_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(m, indent=2, sort_keys=True, default=str), encoding="utf-8")
+        tmp.replace(self.manifest_path)
 
     def read_table(self, rel: str) -> pa.Table:
         return pq.read_table(self.path(rel))

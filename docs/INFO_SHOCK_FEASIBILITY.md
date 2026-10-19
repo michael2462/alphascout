@@ -259,5 +259,7 @@ Phase 1b, if approved, needs:
 | Data and money | No new data, no paid API call, no model call; about 0.5 GB more disk |
 | Rules | Protocol frozen and hashed before any forward return is computed; one read of each half; every result reported; negative shocks tabulated unexecuted; Strategy A, canonical runs and the holdout untouched |
 
+**Phase 1b outcome (2026-10-19):** run under the frozen protocol in `SHOCK_TEST_V1.md`; verdict `screen_only`: no repeatable long-only advantage after costs (the one screening signal was a reversal of no-news shocks that did not repeat in confirmation).
+
 The parallel intraday track (`mim-test-v1`, SPY/QQQ 5-minute bars) is unaffected by this
 dataset and remains behind the same approval gate.
