@@ -63,6 +63,9 @@ means an API or UI restart never interrupts the engine.
 | `research/client.py`, `pricing.py` | The only Anthropic client (no tools; pinned model, effort and schema; budget guard; sync and batch) and the dated price table. |
 | `research/schema.py`, `validate.py`, `gate.py`, `service.py` | Structured output, fail-closed validation, the deterministic gate, and the cached gate service. |
 | `research/evaluate.py`, `run.py` | Strategy A vs B on run 9's out-of-sample signals, and the research CLI (`verify`, `pilot`, `report`, `evaluate`, `shadow`). |
+| `features/extended.py`, `sectors.py` | Pre-market bars in a separate store (`data/research/bars_ext`, live parity through 09:10 ET) and the SIC → sector-ETF map (`sectors-v1`). |
+| `features/signals.py`, `compute.py` | The canonical run's out-of-sample signals, and `features-v1` (F1–F8): every row carries `max_source_ts`, and writing fails if any row used data after its decision time. |
+| `features/screen.py`, `latency.py`, `power.py`, `run.py` | The frozen zero-LLM protocol `features-test-v1` ([FEATURES_TEST_V1.md](FEATURES_TEST_V1.md)), executable-latency measurements, prospective power, and the CLI. Outputs live under `data/research/features/`. |
 | `api/freshness.py` | Computes fresh, stale or unavailable at request time for the live probe and the stored series. |
 | `api/` | `create_app()` with injected settings, sessions, clock and calendar. `/api/status` reports components that are not built as `not_implemented` and never invents values. M2 adds `/api/market-data/freshness`, `/api/market-data/boundaries`, `/api/universes` and `/api/universes/{name}`. M3 adds `/api/backtests`, `/api/backtests/{id}`, `/api/backtests/{id}/equity` and `/api/backtests/holdout`. M4 adds `/api/research/status`, `/api/research/gates` and `/api/research/gates/{symbol}/{session}`. |
 
