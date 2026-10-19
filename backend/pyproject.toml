@@ -51,6 +51,7 @@ ignore = ["S101"]  # assert is fine in tests
 # user input reaches it); the coverage report keeps one metric per line.
 "app/shock/*.py" = ["S608"]
 "app/shock/coverage.py" = ["S608", "E501"]
+"app/mim/*.py" = ["S608"]  # same: store paths and frozen constants only
 
 [tool.mypy]
 python_version = "3.12"

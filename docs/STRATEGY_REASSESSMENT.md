@@ -90,7 +90,7 @@ net-of-cost replication, so post-publication decay is unknown.
 | Element | Design |
 |---|---|
 | Trigger | Sign (or size) of SPY's return from the prior close to 15:30 ET (Baltussen variant) or to 10:00 ET (Gao variant), predeclared |
-| Entry / exit | Enter at 15:30, exit at the close; one trade a day, long or short (long-only in a cash account forfeits half) |
+| Entry / exit | Enter at 15:30, exit at the close; one trade a day, long or short (both executable in a $3,000 Alpaca margin account under the 2026-06-04 intraday margin framework; the earlier cash-account caveat was outdated) |
 | Data | SPY 5-minute bars only; **free SIP history back to 2016**, so a long never-examined window exists; no stock universe, **no survivorship problem** |
 | Execution | SPY spread about 1 bp; IEX real-time is adequate for an index ETF; latency irrelevant at a 15:30 decision |
 | Main risks | Small expected return per trade, so costs matter; decay after publication; macro-news-day concentration |

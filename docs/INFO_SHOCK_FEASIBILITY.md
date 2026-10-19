@@ -48,9 +48,14 @@ survivorship", not "clean out-of-sample".
   paper account does not simulate; SEC Section 31 and FINRA TAF apply to the opening sale;
   Rule 201 (alternative uptick) restricts short sales after a 10% intraday decline for the rest
   of that day and the next, which covers most negative 2-ATR shocks.
-- **Pattern day trading:** a margin account under $25,000 is limited to three day trades per
-  five sessions, and a stop-out on entry day counts. The current cash-account model avoids PDT
-  but cannot short.
+- **Day-trading rules (corrected 2026-10-19):** the pattern-day-trader provisions of FINRA
+  Rule 4210 were retired on 2026-06-04 (Regulatory Notice 26-10). Alpaca's intraday margin
+  framework has no day-trade count and no $25,000 minimum; accounts with at least $2,000
+  equity get dynamic intraday buying power (4x for leverage-enabled accounts), Regulation T
+  applies overnight, and all Alpaca accounts are limited-purpose margin accounts. A $3,000
+  account can therefore day-trade and hold an intraday short of an easy-to-borrow ETF; the
+  $2,000 minimum and the per-security borrow rules above still apply. The earlier statement
+  about a three-day-trade limit and a cash-account workaround was outdated.
 
 **Conclusion:** shorting is simulate-able in paper but not representative of the $3,000
 mandate. The experiment is long-only; negative shocks are tabulated as signed returns without
