@@ -5,6 +5,7 @@ description = "AlphaScout AI - experimental paper-trading research platform (PAP
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.0",
+    "anthropic>=1.15.0",
     "duckdb>=1.5.6",
     "exchange-calendars>=4.13.2",
     "fastapi>=0.143.2",
@@ -13,6 +14,7 @@ dependencies = [
     "pyarrow>=26.0.0",
     "pydantic>=2.14.1",
     "pydantic-settings>=2.16.0",
+    "scikit-learn>=1.9.1",
     "sqlalchemy>=2",
     "structlog>=26.1.0",
     "uvicorn[standard]>=0.54.0",
@@ -54,7 +56,7 @@ mypy_path = "."
 packages = ["app"]
 
 [[tool.mypy.overrides]]
-module = ["exchange_calendars.*", "pyarrow.*"]
+module = ["exchange_calendars.*", "pyarrow.*", "sklearn.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -63,5 +65,7 @@ asyncio_mode = "auto"
 markers = [
     "integration: requires running Postgres (docker compose up postgres)",
     "alpaca: calls the real Alpaca API; skipped when credentials are absent",
+    "sec: calls SEC EDGAR; skipped when SEC_USER_AGENT is absent",
+    "paid: calls the paid Claude API; skipped unless RUN_PAID_LIVE=1 and a key is set",
 ]
 addopts = "-ra --strict-markers"

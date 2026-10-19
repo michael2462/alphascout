@@ -17,6 +17,14 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.freshness import FreshnessOut, build_freshness, live_entries
+from app.api.research import (
+    GateDetailOut,
+    GateOut,
+    ResearchStatusOut,
+    gate_detail,
+    list_gates,
+    research_status,
+)
 from app.api.status import StatusResponse, build_status
 from app.backtest.service import portfolio_funnel_stages
 from app.config.settings import Settings, get_settings
@@ -154,6 +162,9 @@ class BacktestSummary(BaseModel):
     results_hash: str | None
     warning: str
     error: str | None
+    contaminated: bool = False
+    research_config_hash: str | None = None
+    reference_run_id: int | None = None
     headline: dict[str, Any]
 
 
@@ -177,16 +188,21 @@ class EquityPoint(BaseModel):
 
 
 def _headline(row: BacktestRun) -> dict[str, Any]:
-    """Baseline-cost headline: the dev run itself, or the walk-forward out-of-sample result."""
+    """Baseline-cost headline: the dev run itself, the walk-forward out-of-sample result, or
+    Strategy B's sampled ledger (gated runs)."""
     m = row.metrics or {}
-    block = (m.get("scenarios") or m.get("out_of_sample") or {}).get("baseline") or {}
-    led, port = block.get("ledger") or {}, block.get("portfolio") or {}
+    if row.kind == "gated":
+        led = ((m.get("ledger") or {}).get("baseline") or {}).get("B") or {}
+        port = ((m.get("portfolio") or {}).get("baseline") or {}).get("B") or {}
+    else:
+        block = (m.get("scenarios") or m.get("out_of_sample") or {}).get("baseline") or {}
+        led, port = block.get("ledger") or {}, block.get("portfolio") or {}
     keys = ("trades", "expectancy_r", "net_pnl_usd")
     return {
         "scenario": "baseline",
         "ledger": {k: led.get(k) for k in keys},
         "portfolio": {k: port.get(k) for k in keys},
-        "out_of_sample": row.kind == "walkforward",
+        "out_of_sample": row.kind in ("walkforward", "gated"),
     }
 
 
@@ -360,6 +376,26 @@ def create_app(
         except (OSError, ValueError):
             raise HTTPException(status_code=503, detail="equity artifact unavailable") from None
         return [EquityPoint(session=r["session"], equity=r["equity"]) for r in rows]
+
+    @app.get("/api/research/status", response_model=ResearchStatusOut)
+    def research(s: DB) -> ResearchStatusOut:
+        return research_status(s, settings)
+
+    @app.get("/api/research/gates", response_model=list[GateOut])
+    def research_gates(
+        s: DB,
+        mode: Annotated[str | None, Query(pattern="^(historical|prospective)$")] = None,
+        session: date | None = None,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    ) -> list[GateOut]:
+        return list_gates(s, mode, session, limit)
+
+    @app.get("/api/research/gates/{symbol}/{session}", response_model=GateDetailOut)
+    def research_gate(symbol: str, session: date, s: DB) -> GateDetailOut:
+        d = gate_detail(s, symbol.upper(), session)
+        if d is None:
+            raise HTTPException(status_code=404, detail="no research gate for this symbol-day")
+        return d
 
     @app.get("/api/universes", response_model=list[UniverseSummary])
     def universes(s: DB) -> list[UniverseSummary]:

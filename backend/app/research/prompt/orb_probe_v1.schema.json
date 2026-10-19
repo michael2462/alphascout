@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["guess_ticker", "guess_company", "guess_date", "confidence"],
+  "properties": {
+    "guess_ticker": {"type": "string"},
+    "guess_company": {"type": "string"},
+    "guess_date": {"type": "string"},
+    "confidence": {"type": "string", "enum": ["none", "low", "medium", "high"]}
+  }
+}

@@ -204,7 +204,7 @@ export interface BacktestSummary {
   created_at: string
   completed_at: string | null
   status: "running" | "succeeded" | "failed"
-  kind: "dev" | "walkforward"
+  kind: "dev" | "walkforward" | "gated"
   name: string
   universe_name: string
   universe_hash: string
@@ -218,6 +218,9 @@ export interface BacktestSummary {
   results_hash: string | null
   warning: string
   error: string | null
+  contaminated: boolean
+  research_config_hash: string | null
+  reference_run_id: number | null
   headline: Headline
 }
 
@@ -244,6 +247,63 @@ export interface BacktestDetail extends BacktestSummary {
   data_provenance: Record<string, unknown>
   // Portfolio funnel in evaluation order, by cost scenario (derived by the API, not stored).
   portfolio_funnel: Record<string, { stage: string; count: number }[]>
+}
+
+// Research gate (M4). Historical verdicts are always contaminated development evidence.
+export type Gate = "pass" | "reject" | "insufficient_data"
+
+export interface ResearchStatus {
+  research_configured: boolean
+  filings_configured: boolean
+  model: string
+  effort: string
+  config_hash: string
+  prompt_sha256: string
+  schema_sha256: string
+  bundle_spec: string
+  prices: Record<string, string>[]
+  spend_by_scope: Record<string, string>
+  gates: Record<string, Record<string, number>>
+  latest_prospective_session: string | null
+}
+
+export interface ResearchGateRow {
+  symbol: string
+  session: string
+  mode: "historical" | "prospective"
+  contaminated: boolean
+  gate: Gate
+  reason: string
+  verdict: string | null
+  catalyst: string | null
+  confidence: string | null
+  recognized_subject: boolean | null
+  model_served: string | null
+  cost_usd: string | null
+  latency_ms: number | null
+  created_at: string
+}
+
+export interface BundleItem {
+  id: string
+  kind: string
+  fields: Record<string, unknown>
+}
+
+export interface GateClaim {
+  statement: string
+  stance: string
+  evidence_ids: string[]
+  metrics: { item_id: string; field: string }[]
+}
+
+export interface ResearchGateDetail extends ResearchGateRow {
+  config_hash: string
+  bundle_hash: string
+  bundle: { items?: BundleItem[] } & Record<string, unknown>
+  answer: ({ claims?: GateClaim[]; summary?: string } & Record<string, unknown>) | null
+  validation_errors: string[]
+  call: Record<string, string | number | null> | null
 }
 
 export interface Holdout {
@@ -284,6 +344,11 @@ export const api = {
   equity: (id: number, scenario: string) =>
     request<{ session: string; equity: number }[]>(`/api/backtests/${id}/equity?scenario=${scenario}`),
   holdout: () => request<Holdout>("/api/backtests/holdout"),
+  researchStatus: () => request<ResearchStatus>("/api/research/status"),
+  researchGates: (mode?: string) =>
+    request<ResearchGateRow[]>(`/api/research/gates?limit=200${mode ? `&mode=${mode}` : ""}`),
+  researchGate: (symbol: string, session: string) =>
+    request<ResearchGateDetail>(`/api/research/gates/${encodeURIComponent(symbol)}/${session}`),
   universes: () => request<UniverseSummary[]>("/api/universes"),
   universe: (name: string) => request<UniverseDetail>(`/api/universes/${encodeURIComponent(name)}`),
   events: (limit = 15) => request<AuditEvent[]>(`/api/events?limit=${limit}`),

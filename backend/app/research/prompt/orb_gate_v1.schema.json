@@ -1,0 +1,67 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "catalyst", "risk_flags", "claims", "confidence", "recognized_subject", "summary"],
+  "properties": {
+    "verdict": {"type": "string", "enum": ["pass", "reject", "insufficient_data"]},
+    "catalyst": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "evidence_ids"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "earnings_results", "guidance", "analyst_action", "product_or_contract", "mna_target",
+            "mna_acquirer", "offering_or_dilution", "legal_regulatory", "management_change",
+            "macro_or_sector", "other", "none"
+          ]
+        },
+        "evidence_ids": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "risk_flags": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["flag", "evidence_ids"],
+        "properties": {
+          "flag": {
+            "type": "string",
+            "enum": [
+              "offering_or_dilution", "binary_event_today", "mna_pinned", "trading_halt",
+              "negative_guidance", "legal_regulatory", "going_concern", "other"
+            ]
+          },
+          "evidence_ids": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["statement", "stance", "evidence_ids", "metrics"],
+        "properties": {
+          "statement": {"type": "string"},
+          "stance": {"type": "string", "enum": ["supports_long", "against_long", "neutral"]},
+          "evidence_ids": {"type": "array", "items": {"type": "string"}},
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["item_id", "field"],
+              "properties": {"item_id": {"type": "string"}, "field": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
+    "recognized_subject": {"type": "boolean"},
+    "summary": {"type": "string"}
+  }
+}

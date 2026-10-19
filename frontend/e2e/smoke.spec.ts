@@ -164,3 +164,18 @@ test("analytics shows backtests with provenance, $ and R, and a locked holdout",
     await expect(page.getByTestId("funnel-card")).not.toContainText("passed entry checks")
   }
 })
+
+test("research shows the gate configuration, spend and contamination labelling", async ({ page }) => {
+  await page.goto("/research")
+  await expect(page.getByTestId("research-contamination-note")).toContainText("contaminated")
+  await expect(page.getByTestId("research-model")).toContainText("claude-opus-5-5")
+  await expect(page.getByTestId("research-model")).toContainText("effort medium")
+  await expect(page.getByTestId("research-gates")).toBeVisible()
+  if ((await page.getByTestId("research-gate-row").count()) > 0) {
+    await page.getByTestId("research-gate-row").first().click()
+    await expect(page.getByTestId("research-gate-detail")).toBeVisible()
+    await expect(page.getByTestId("bundle-item-P1")).toBeVisible()
+  } else {
+    await expect(page.getByTestId("research-gates-empty")).toBeVisible()
+  }
+})

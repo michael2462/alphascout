@@ -80,7 +80,10 @@ function RunsCard({ runs, selected, onPick }: { runs: BacktestSummary[]; selecte
                 <td className="py-1 pr-3">
                   <span className="inline-flex items-center gap-2"><StatusDot tone={tone[r.status]} />#{r.id}</span>
                 </td>
-                <td className="pr-3 font-sans">{r.kind === "walkforward" ? "walk-forward (OOS)" : "development"}</td>
+                <td className="pr-3 font-sans">
+                  {r.kind === "walkforward" ? "walk-forward (OOS)" : r.kind === "gated" ? "Strategy B (OOS sample)" : "development"}
+                  {r.contaminated && <span className="ml-1 text-amber-300" data-testid="run-contaminated">contaminated</span>}
+                </td>
                 <td className="pr-3">{r.range_start} → {r.range_end}</td>
                 <td className="pr-3 text-right">{r.headline.ledger.trades ?? "—"}</td>
                 <td className="pr-3 text-right">{fmtR(r.headline.ledger.expectancy_r)}</td>
@@ -121,10 +124,16 @@ function RunDetail({ id }: { id: number }) {
         {r.warning}
       </div>
       <Provenance r={r} />
-      {blocks && <ScenarioCard blocks={blocks} oos={r.kind === "walkforward"} />}
-      <FunnelCard r={r} />
-      {r.kind === "walkforward" && <FoldsCard r={r} />}
-      <EquityCard id={r.id} />
+      {r.kind === "gated" ? (
+        <GatedCard r={r} />
+      ) : (
+        <>
+          {blocks && <ScenarioCard blocks={blocks} oos={r.kind === "walkforward"} />}
+          <FunnelCard r={r} />
+          {r.kind === "walkforward" && <FoldsCard r={r} />}
+          <EquityCard id={r.id} />
+        </>
+      )}
     </div>
   )
 }
@@ -363,6 +372,90 @@ function FunnelCard({ r }: { r: BacktestDetail }) {
             {q ? Object.entries(q.exits_using_fallback_spread).map(([k, v]) => `${k} ${v.ledger}/${v.portfolio}`).join(" · ") : "—"}
           </dd>
         </dl>
+      </CardContent>
+    </Card>
+  )
+}
+
+const ARMS: [string, string][] = [
+  ["A", "A · ORB baseline"],
+  ["B", "B · ORB + Claude gate"],
+  ["B_passthrough", "B · no-evidence as pass"],
+  ["N", "N · news/filings present"],
+  ["Flat", "Flat · stand aside"],
+]
+
+interface SuccessGate {
+  verdict: "pass" | "fail" | "insufficient_evidence"
+  reason?: string
+  retention: number
+  trades_a: number
+  trades_b: number
+  checks?: Record<string, boolean>
+  b_minus_a?: { point: number; ci95: [number | null, number | null] }
+  vs_random?: { p_value: number }
+}
+
+// Strategy A vs B on the same sampled out-of-sample signals. Always contaminated.
+function GatedCard({ r }: { r: BacktestDetail }) {
+  const ledger = (r.metrics.ledger as Record<string, Record<string, TradeMetrics & { retention?: number }>> | undefined)?.baseline
+  const gate = r.metrics.success_gate as SuccessGate | undefined
+  if (!ledger) return null
+  const tone = gate?.verdict === "pass" ? "text-emerald-300" : gate?.verdict === "fail" ? "text-red-300" : "text-zinc-300"
+  return (
+    <Card data-testid="gated-card">
+      <CardHeader>
+        <CardTitle className="text-sm">
+          Strategy A vs B · baseline costs · ledger{" "}
+          <span className="ml-2 text-xs font-normal text-amber-300">contaminated: development evidence only</span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead className="text-muted-foreground">
+            <tr>
+              <th className="py-1 pr-3 font-medium">Arm</th>
+              <th className="pr-3 text-right font-medium">Trades</th>
+              <th className="pr-3 text-right font-medium">Retention</th>
+              <th className="pr-3 text-right font-medium">E[R]</th>
+              <th className="pr-3 text-right font-medium">Win</th>
+              <th className="pr-3 text-right font-medium">PF</th>
+              <th className="pr-3 text-right font-medium">Max DD</th>
+              <th className="pr-3 text-right font-medium">Costs (R)</th>
+              <th className="text-right font-medium">Net $</th>
+            </tr>
+          </thead>
+          <tbody className="font-mono tabular-nums">
+            {ARMS.filter(([k]) => ledger[k]).map(([k, label]) => {
+              const m = ledger[k]
+              return (
+                <tr key={k} className="border-t border-border/50" data-testid={`arm-${k}`}>
+                  <td className="py-1 pr-3 font-sans">{label}</td>
+                  <td className="pr-3 text-right">{m.trades}</td>
+                  <td className="pr-3 text-right">{fmtPct(m.retention)}</td>
+                  <td className="pr-3 text-right">{fmtR(m.expectancy_r)}</td>
+                  <td className="pr-3 text-right">{fmtPct(m.win_rate)}</td>
+                  <td className="pr-3 text-right">{m.profit_factor?.toFixed(2) ?? "—"}</td>
+                  <td className="pr-3 text-right">{m.max_drawdown_r !== undefined ? `${m.max_drawdown_r.toFixed(1)}R` : "—"}</td>
+                  <td className="pr-3 text-right">{m.avg_cost_r !== undefined ? `${m.avg_cost_r.toFixed(3)}R` : "—"}</td>
+                  <td className="text-right">{fmtUsd(m.net_pnl_usd)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {gate && (
+          <p className="text-xs" data-testid="success-gate">
+            Success gate: <span className={`font-semibold ${tone}`}>{gate.verdict.replaceAll("_", " ")}</span>
+            {gate.b_minus_a && (
+              <span className="text-muted-foreground">
+                {" "}· B − A {fmtR(gate.b_minus_a.point)} (95% CI {fmtR(gate.b_minus_a.ci95[0])} … {fmtR(gate.b_minus_a.ci95[1])})
+              </span>
+            )}
+            {gate.vs_random && <span className="text-muted-foreground"> · vs random gate p = {gate.vs_random.p_value}</span>}
+            {gate.reason && <span className="text-muted-foreground"> · {gate.reason}</span>}
+          </p>
+        )}
       </CardContent>
     </Card>
   )

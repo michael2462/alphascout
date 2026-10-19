@@ -115,14 +115,27 @@ def build_status(
         market_data=market_data_component(
             settings, coverage or [], live or [], calendar.phase(now)
         ),
-        research=Component(
-            status="not_configured" if not settings.research_configured else "not_implemented",
-            detail="Claude research gate arrives in Milestone 4",
-        ),
+        research=research_component(settings),
         predictions=Component(
             status="not_implemented",
             detail="Kronos unavailable: prediction worker arrives in Milestone 5",
         ),
+    )
+
+
+def research_component(settings: Settings) -> Component:
+    if not settings.research_configured:
+        return Component(
+            status="not_configured", detail="Claude API key not set (ANTHROPIC_API_KEY)"
+        )
+    if not settings.filings_configured:
+        return Component(
+            status="degraded",
+            detail="SEC_USER_AGENT not set: research bundles need EDGAR filing metadata",
+        )
+    return Component(
+        status="ok",
+        detail="Claude research gate (pre-market, shadow only; historical results contaminated)",
     )
 
 

@@ -45,6 +45,9 @@ class Settings(BaseSettings):
 
     anthropic_api_key: SecretStr | None = None
     research_model: str = "claude-opus-5-5"
+    # SEC EDGAR fair-access policy: a declared User-Agent with a contact. Kept out of logs and
+    # the API like a secret, although it is not one.
+    sec_user_agent: SecretStr | None = None
 
     initial_capital: Decimal = Field(default=Decimal("3000"), ge=MIN_CAPITAL, le=MAX_CAPITAL)
 
@@ -73,6 +76,10 @@ class Settings(BaseSettings):
     def research_configured(self) -> bool:
         return _present(self.anthropic_api_key)
 
+    @property
+    def filings_configured(self) -> bool:
+        return _present(self.sec_user_agent)
+
     def public_dict(self) -> dict[str, Any]:
         """Non-secret configuration safe to expose via the API."""
         return {
@@ -84,6 +91,7 @@ class Settings(BaseSettings):
             "market_data_probe_symbols": self.probe_symbols,
             "research_configured": self.research_configured,
             "research_model": self.research_model,
+            "filings_configured": self.filings_configured,
             "initial_capital": str(self.initial_capital),
             "log_level": self.log_level,
         }

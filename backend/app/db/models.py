@@ -1,10 +1,22 @@
 """Phase 1 tables. Later milestones add trading, research and experiment tables."""
 
 from datetime import date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, Index, String, Text, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    false,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -243,9 +255,172 @@ class BacktestRun(Base):
     results_hash: Mapped[str | None] = mapped_column(String(64))
     warning: Mapped[str] = mapped_column(Text)
     error: Mapped[str | None] = mapped_column(Text)
+    # Strategy B (M4): historical Claude results are always contaminated development evidence.
+    contaminated: Mapped[bool] = mapped_column(server_default=false())
+    research_config_hash: Mapped[str | None] = mapped_column(String(64))
+    reference_run_id: Mapped[int | None] = mapped_column(BigInteger)
 
     __table_args__ = (
         CheckConstraint("status IN ('running','succeeded','failed')", name="status"),
-        CheckConstraint("kind IN ('dev','walkforward')", name="kind"),
+        CheckConstraint("kind IN ('dev','walkforward','gated')", name="kind"),
         Index("ix_backtest_runs_created_at", "created_at"),
+    )
+
+
+# -- research (M4); every table below is insert-only (database triggers) ------------------------
+
+
+class NewsItem(Base):
+    """One version of a provider news item (a later edit is a new row, never an update)."""
+
+    __tablename__ = "news_items"
+
+    provider: Mapped[str] = mapped_column(String(30), primary_key=True)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    updated_at: Mapped[datetime] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime]
+    headline: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(Text)
+    author: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(60))
+    symbols: Mapped[list[str]] = mapped_column(JSONB)
+    url: Mapped[str] = mapped_column(Text)
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    raw: Mapped[dict[str, Any]]
+    fetched_at: Mapped[datetime]
+
+    __table_args__ = (
+        Index("ix_news_items_created_at", "created_at"),
+        Index("ix_news_items_symbols", "symbols", postgresql_using="gin"),
+    )
+
+
+class NewsWindow(Base):
+    """A [start, end) news window fetched for a symbol, including empty ones: absence of news
+    is only known for windows that were actually fetched."""
+
+    __tablename__ = "news_windows"
+
+    provider: Mapped[str] = mapped_column(String(30), primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    start_at: Mapped[datetime] = mapped_column(primary_key=True)
+    end_at: Mapped[datetime] = mapped_column(primary_key=True)
+    item_count: Mapped[int] = mapped_column(Integer)
+    fetched_at: Mapped[datetime]
+
+
+class SecTickerMap(Base):
+    __tablename__ = "sec_ticker_maps"
+
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    fetched_at: Mapped[datetime]
+    payload: Mapped[dict[str, Any]]
+
+
+class SecFiling(Base):
+    __tablename__ = "sec_filings"
+
+    cik: Mapped[int] = mapped_column(Integer, primary_key=True)
+    accession: Mapped[str] = mapped_column(String(25), primary_key=True)
+    form: Mapped[str] = mapped_column(String(20))
+    items: Mapped[str] = mapped_column(Text)
+    filing_date: Mapped[date]
+    acceptance_raw: Mapped[str] = mapped_column(String(40))
+    acceptance_at: Mapped[datetime]
+    fetched_at: Mapped[datetime]
+
+    __table_args__ = (Index("ix_sec_filings_cik_acceptance", "cik", "acceptance_at"),)
+
+
+class SecFetch(Base):
+    __tablename__ = "sec_fetches"
+
+    cik: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fetched_at: Mapped[datetime] = mapped_column(primary_key=True)
+    filings: Mapped[int] = mapped_column(Integer)
+    covered_from: Mapped[date | None]
+
+
+class ResearchBundle(Base):
+    """The exact point-in-time bundle shown to Claude for one symbol-day (masked)."""
+
+    __tablename__ = "research_bundles"
+
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    session: Mapped[date] = mapped_column(primary_key=True)
+    spec: Mapped[str] = mapped_column(String(40), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(12))
+    cutoff_at: Mapped[datetime]
+    bundle_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]]
+    sources: Mapped[dict[str, Any]]
+    mask_hash: Mapped[str] = mapped_column(String(64))
+    research_items: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("mode IN ('historical','prospective')", name="mode"),
+        Index("ix_research_bundles_hash", "bundle_hash"),
+    )
+
+
+class ResearchCall(Base):
+    """One paid (or failed) Claude request with usage, cost, latency and the raw response."""
+
+    __tablename__ = "research_calls"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    purpose: Mapped[str] = mapped_column(String(12))
+    bundle_hash: Mapped[str] = mapped_column(String(64))
+    config_hash: Mapped[str] = mapped_column(String(64))
+    model_requested: Mapped[str] = mapped_column(String(64))
+    model_served: Mapped[str | None] = mapped_column(String(64))
+    request_id: Mapped[str | None] = mapped_column(String(80))
+    mode: Mapped[str] = mapped_column(String(8))
+    batch_id: Mapped[str | None] = mapped_column(String(80))
+    status: Mapped[str] = mapped_column(String(10))
+    stop_reason: Mapped[str | None] = mapped_column(String(30))
+    input_tokens: Mapped[int] = mapped_column(Integer)
+    output_tokens: Mapped[int] = mapped_column(Integer)
+    cache_read_tokens: Mapped[int] = mapped_column(Integer)
+    cache_write_tokens: Mapped[int] = mapped_column(Integer)
+    cost_usd: Mapped[Decimal]
+    price_version: Mapped[str] = mapped_column(String(40))
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    budget_scope: Mapped[str] = mapped_column(String(60))
+    error: Mapped[str | None] = mapped_column(Text)
+    request: Mapped[dict[str, Any]]
+    response: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+
+    __table_args__ = (
+        CheckConstraint("purpose IN ('verify','gate','probe','stability')", name="purpose"),
+        CheckConstraint("mode IN ('sync','batch')", name="mode"),
+        CheckConstraint("status IN ('ok','error')", name="status"),
+        Index("ix_research_calls_key", "bundle_hash", "config_hash", "purpose"),
+        Index("ix_research_calls_scope", "budget_scope"),
+    )
+
+
+class ResearchGate(Base):
+    """The deterministic gate for one symbol-day under one research config."""
+
+    __tablename__ = "research_gates"
+
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    session: Mapped[date] = mapped_column(primary_key=True)
+    config_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(12))
+    contaminated: Mapped[bool]
+    gate: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str] = mapped_column(String(60))
+    bundle_hash: Mapped[str] = mapped_column(String(64))
+    call_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("research_calls.id"))
+    metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("gate IN ('pass','reject','insufficient_data')", name="gate"),
+        CheckConstraint("mode IN ('historical','prospective')", name="mode"),
+        CheckConstraint("(mode = 'historical') = contaminated", name="contaminated"),
     )

@@ -56,10 +56,17 @@ means an API or UI restart never interrupts the engine.
 | `backtest/service.py`, `run.py` | Run provenance and persistence, artifacts, the dev and walk-forward orchestration, and the CLI. |
 | `experiments/holdout.py`, `walkforward.py` | The locked holdout (reserved for M8) and the development period; rolling 6/2 folds; train-only selection. |
 | `analytics/metrics.py` | Metrics in $ and R net of costs, drawdowns, cost breakdown, deterministic bootstrap CI. |
+| `analytics/compare.py` | Strategy A vs B statistics: session-block bootstrap, matched-retention random gate, predeclared success gate. |
+| `strategies/research_gate.py` | The `SignalGate` contract shared by the backtest engine and the future live runtime: one pre-market verdict per symbol-day. |
+| `research/news.py`, `filings.py` | Alpaca/Benzinga news and SEC EDGAR filing metadata, cached insert-only and read point-in-time. |
+| `research/context.py`, `anonymize.py`, `bundle.py` | Daily panel from eligible bars (both read paths refuse the holdout), the blind mask, and the `orb-gate-bundle-v1` builder. |
+| `research/client.py`, `pricing.py` | The only Anthropic client (no tools; pinned model, effort and schema; budget guard; sync and batch) and the dated price table. |
+| `research/schema.py`, `validate.py`, `gate.py`, `service.py` | Structured output, fail-closed validation, the deterministic gate, and the cached gate service. |
+| `research/evaluate.py`, `run.py` | Strategy A vs B on run 9's out-of-sample signals, and the research CLI (`verify`, `pilot`, `report`, `evaluate`, `shadow`). |
 | `api/freshness.py` | Computes fresh, stale or unavailable at request time for the live probe and the stored series. |
-| `api/` | `create_app()` with injected settings, sessions, clock and calendar. `/api/status` reports components that are not built as `not_implemented` and never invents values. M2 adds `/api/market-data/freshness`, `/api/market-data/boundaries`, `/api/universes` and `/api/universes/{name}`. M3 adds `/api/backtests`, `/api/backtests/{id}`, `/api/backtests/{id}/equity` and `/api/backtests/holdout`. |
+| `api/` | `create_app()` with injected settings, sessions, clock and calendar. `/api/status` reports components that are not built as `not_implemented` and never invents values. M2 adds `/api/market-data/freshness`, `/api/market-data/boundaries`, `/api/universes` and `/api/universes/{name}`. M3 adds `/api/backtests`, `/api/backtests/{id}`, `/api/backtests/{id}/equity` and `/api/backtests/holdout`. M4 adds `/api/research/status`, `/api/research/gates` and `/api/research/gates/{symbol}/{session}`. |
 
-## Database (Alembic `0001`–`0004`)
+## Database (Alembic `0001`–`0005`)
 
 - **`events`:** the append-only audit spine. A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`. Indexed by `ts`, `type`, `symbol`, `trade_intent_id`, `order_id` and `experiment_id`.
 - **`bot_state`:** a single row (`CHECK id = 1`) holding pause and new-entry state, the engine heartbeat and the next job.
@@ -67,6 +74,7 @@ means an API or UI restart never interrupts the engine.
 - **`bar_ingestions`** (migration `0002`): one row per backfill, holding request, provider, feed, counts (written, rejected, expected, missing), per-symbol quality and any error.
 - **`universes`** (migration `0003`): frozen symbol universes with rules, ranked members, funnel, exclusion lists, input provenance, `content_hash` and `symbols_hash`. A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`. Each name can be used only once.
 - **`market_data_freshness`** (migration `0003`): the latest probe observation per provider, feed, symbol and timeframe: bar start, received time, checked time and last error. Freshness itself is computed at read time.
+- **Research** (migration `0005`, every table insert-only): `news_items`, `news_windows`, `sec_ticker_maps`, `sec_filings`, `sec_fetches`, `research_bundles`, `research_calls` (tokens, cost, latency, served model, raw response) and `research_gates`. A historical gate is always `contaminated`. `backtest_runs` gains kind `gated`, `contaminated`, `research_config_hash` and `reference_run_id`. See [RESEARCH.md](RESEARCH.md).
 - **`quote_snapshots`** (migration `0004`): insert-only quote cache, one row per (symbol, time, maximum age), including "no quote" results.
 - **`backtest_runs`** (migration `0004`): one row per backtest or walk-forward run with every provenance hash, metrics, artifact sha256s and `results_hash`. Updates are allowed only while running; afterwards the row is immutable and can never be deleted.
 - **`config_snapshots`:** content-addressed (sha256 of canonical JSON) immutable configuration.

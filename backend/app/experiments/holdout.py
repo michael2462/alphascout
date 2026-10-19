@@ -18,6 +18,16 @@ class HoldoutAccessError(PermissionError):
     """An experiment tried to read data from the locked holdout."""
 
 
+def assert_after_holdout(day: date, what: str = "read") -> None:
+    """Prospective (live shadow) research may only touch sessions after the holdout window, so
+    the holdout stays unread by every mode."""
+    if day <= HOLDOUT_END:
+        raise HoldoutAccessError(
+            f"{what} on {day} is not after the locked holdout ({HOLDOUT_START}..{HOLDOUT_END}); "
+            "prospective research reads only later sessions"
+        )
+
+
 def assert_development(day: date, what: str = "read") -> None:
     if day >= HOLDOUT_START:
         raise HoldoutAccessError(

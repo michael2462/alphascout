@@ -10,12 +10,17 @@ strategy on US equities.
 
 ## Status
 
-**Milestones 1 (core setup) and 2 (market data) are implemented.** Nothing trades yet.
-The M2 Development Universe (200 stocks) is frozen, two years of 5-minute SIP bars are stored,
-and live freshness is shown in the UI. All of it is verified against the real Alpaca API (see
-[docs/MARKET_DATA.md](docs/MARKET_DATA.md)). Research, predictions and the broker are not
-implemented, and the UI says so rather than showing placeholder values. The full review,
-architecture and roadmap are in
+**Milestones 1–3 are implemented and Milestone 4 (Claude research gate) is in progress.**
+Nothing trades yet.
+
+- **Market data (M2):** the Development Universe (200 stocks) is frozen, two years of 5-minute
+  SIP bars are stored, and live freshness is shown in the UI. All of it is verified against the
+  real Alpaca API (see [docs/MARKET_DATA.md](docs/MARKET_DATA.md)).
+- **Backtester (M3):** the ORB baseline backtester is complete.
+- **Not built yet:** predictions and the broker. The UI says so rather than showing placeholder
+  values.
+
+The full review, architecture and roadmap are in
 [docs/PHASE0_REVIEW.md](docs/PHASE0_REVIEW.md).
 
 What exists today:
@@ -110,6 +115,20 @@ python -m uv run python -m app.backtest.run walkforward   # rolling 6m/2m, prede
   conservative cost scenarios. The SEC/FINRA fees are those in force on each trade date.
 - **Provenance:** every run stores the universe hash, boundary registry hash, config hash,
   git SHA and a code hash. The Analytics page shows them.
+
+## Research gate (Milestone 4)
+
+Claude (Opus 5.5) acts as a pre-market research filter, Strategy B, on top of the unchanged ORB
+baseline. It sees only a frozen, masked, point-in-time bundle: news, SEC filing metadata and
+market context. It has no tools, cites bundle item ids, and never writes numbers. Every failure
+blocks the trade. See [docs/RESEARCH.md](docs/RESEARCH.md).
+
+- **Contaminated:** historical Claude results are always labelled `contaminated`. They are
+  development evidence only, because the model may know what happened.
+- **Clean evidence:** prospective shadow logging (`python -m app.research.run shadow`) with the
+  frozen gate.
+- **Keys:** `ANTHROPIC_API_KEY` and `SEC_USER_AGENT` go in the root `.env`.
+- **Budgets:** every paid command takes `--budget-usd` and aborts rather than overspending.
 
 ## Repository layout
 

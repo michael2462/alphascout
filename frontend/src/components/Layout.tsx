@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils"
 
 export const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard, milestone: null },
-  { to: "/research", label: "Research", icon: Search, milestone: "M4" },
+  { to: "/research", label: "Research", icon: Search, milestone: null },
   { to: "/predictions", label: "Predictions", icon: LineChart, milestone: "M5" },
   { to: "/trading", label: "Live Trading", icon: Activity, milestone: "M7" },
   { to: "/analytics", label: "Analytics", icon: BarChart3, milestone: null },
