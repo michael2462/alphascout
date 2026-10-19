@@ -1,6 +1,6 @@
 # mim-test-v1: market intraday momentum on SPY and QQQ (frozen protocol)
 
-Status: **frozen before any closing price was read for a return.** The protocol is the
+Status: **frozen before any closing price was read for a return; evaluation complete, verdict `not_supported` (section 6).** The protocol is the
 dictionary returned by `backend/app/mim/protocol.py::protocol()`; its SHA-256 and the SHA-256
 of the code in `backend/app/mim/` are recorded in the store
 (`data/research/mim/protocol/freeze.json`) and below. The session table (which carries the
@@ -126,4 +126,115 @@ is not, and a 1 bp effect would not pay anyway.
 
 ## 6. Results
 
-RESULTS_PLACEHOLDER
+### Reading the result (2026-10-19)
+
+**Verdict `not_supported`: neither signal on either ETF earns a realistic round trip, in
+either half.** Tables below are copied from `data/research/mim/outcomes/RESULTS_1.md`
+(`results_1.json`, trade table `outcomes/trades.parquet`). Results were appended after the
+freeze; the frozen document is the version whose sha256 is recorded in `protocol/freeze.json`.
+
+1. **Stop rule 1 fires.** The gross mean last-half-hour return of the sign strategy is between
+   -0.8 and +2.3 bps per trade in screening and between -2.4 and +0.9 bps in confirmation, for
+   every instrument and signal. Nothing reaches the 5 bps floor. The touch round trip costs about
+   1.6 bps plus fees and the baseline round trip about 11 bps, so net means are negative almost
+   everywhere (best case QQQ rest-of-day in screening: +0.6 bps net under touch costs, p 0.29,
+   -3.4 bps under baseline costs).
+2. **No test passes Holm in either half.** All four Holm-adjusted p-values are 1.0 in both
+   halves. Stop rule 2 also fires.
+3. **The one real signal does not survive.** On QQQ the regression of the last-half-hour return
+   on the signal is significant in screening (first half-hour: t 5.8, R-squared 2.6%; rest of
+   day: t 5.0, R-squared 2.0%), the same order as the published SPY estimates. In confirmation
+   the slopes are slightly negative (t -1.6 and +0.6) and the out-of-sample R-squared with the
+   screening slope is negative (-7.3% and -3.2%). On SPY there is no slope in either half. The
+   by-year table shows the screening effect concentrated in 2018 and 2020, the two volatile
+   years, which stop rule 3 treats as a warning and not as a strategy.
+4. **Volatility subset.** Conditioning on a wide prior-session range gives +2.6 to +3.3 bps net
+   on QQQ in screening and nothing on SPY or in confirmation. Declared as research only; it
+   does not change the verdict.
+5. **Execution realism.** The 15:30 bar was never missing (late-entry share 0%). The auction
+   print differed from the 15:59 close by 1.7 bps on average in absolute terms (p90 3.5 bps,
+   23% of sessions above 2 bps), the same size as the whole effect, so an implementation that
+   missed the auction would have no edge even if the signal were real. The 5% missed-MOC blend
+   moves means by under 0.1 bp.
+6. **Arms.** Long-only and short-only behave like the combined arm; neither side carries a
+   hidden edge. All three were executable under the current account rules, so the answer does
+   not depend on account mechanics.
+
+**Plain language.** The academic intraday momentum pattern is present in our data as a weak
+statistical relation on QQQ before 2021 and absent on SPY, and it earned one or two basis points
+a day gross at best. That is less than it costs to trade even at the touch, and the relation
+reversed sign after 2020. There is no repeatable advantage after realistic costs, and nothing
+here is worth a paper test.
+
+### Frozen output
+
+
+Protocol sha256 `632b43c03d2ab4ca2dcae4f0be586da5cf610c2d46d982a9f7940820620e9f3c`; code sha256 `9c1201ecfa7692ce7d9d62c88035417c0c36e108ffdd75ab5c7c3fa3196102bf`.
+
+Rows 8800, eligible 8726; late entry bar share 0.0; auction minus 15:59 close (bps): {'mean': 0.049, 'mean_abs': 1.725, 'p50_abs': 0.929, 'p90_abs': 3.458, 'share_abs_over_2bps': 0.2324}.
+
+**Verdict: `not_supported`**; supported tests []; gross below 5 bps everywhere: True.
+
+
+## screening (1247 sessions)
+
+| test | arm | n | gross moc bps | net moc touch bps (CI) | p | Holm p | net moc baseline bps | net last touch bps | blend touch bps |
+|---|---|---|---|---|---|---|---|---|---|
+| SPY:gao | long_short | 1242 | -0.782 | -2.489 [-4.35, -0.61] | 0.9953 | 1.0 | -6.488 | -3.585 | -2.544 |
+| SPY:gao | long_only | 676 | -0.931 | -2.638 [-4.92, -0.18] | 0.9823 |  | -6.635 | -3.807 | -2.696 |
+| SPY:gao | short_only | 566 | -0.604 | -2.311 [-5.36, 0.68] | 0.9343 |  | -6.314 | -3.32 | -2.361 |
+| SPY:baltussen | long_short | 1245 | 0.901 | -0.806 [-2.69, 1.1] | 0.7973 | 1.0 | -4.806 | -1.82 | -0.857 |
+| SPY:baltussen | long_only | 699 | 0.64 | -1.068 [-3.33, 1.42] | 0.8138 |  | -5.065 | -2.175 | -1.123 |
+| SPY:baltussen | short_only | 546 | 1.235 | -0.472 [-3.51, 2.55] | 0.6261 |  | -4.474 | -1.366 | -0.516 |
+| QQQ:gao | long_short | 1245 | 1.771 | 0.061 [-2.08, 2.31] | 0.4717 | 1.0 | -3.938 | -1.599 | -0.022 |
+| QQQ:gao | long_only | 688 | 1.755 | 0.045 [-2.38, 2.69] | 0.5018 |  | -3.953 | -1.745 | -0.045 |
+| QQQ:gao | short_only | 557 | 1.791 | 0.082 [-3.64, 3.95] | 0.4835 |  | -3.92 | -1.419 | 0.007 |
+| QQQ:baltussen | long_short | 1242 | 2.317 | 0.607 [-1.55, 2.83] | 0.2873 | 1.0 | -3.393 | -1.298 | 0.512 |
+| QQQ:baltussen | long_only | 725 | 2.14 | 0.43 [-1.84, 2.88] | 0.3594 |  | -3.568 | -1.55 | 0.331 |
+| QQQ:baltussen | short_only | 517 | 2.565 | 0.855 [-3.23, 4.99] | 0.3467 |  | -3.147 | -0.945 | 0.765 |
+
+| test | OLS n | slope | t | R2 | OOS R2 | vol-high n | vol-high net bps |
+|---|---|---|---|---|---|---|---|
+| SPY:gao | 1246 | -0.00734 | -0.599 | 0.00029 |  | 577 | -2.192 |
+| SPY:baltussen | 1246 | -0.00027 | -0.031 | 0.0 |  | 579 | -0.181 |
+| QQQ:gao | 1245 | 0.07278 | 5.758 | 0.02598 |  | 590 | 2.594 |
+| QQQ:baltussen | 1245 | 0.04319 | 5.001 | 0.01973 |  | 589 | 3.251 |
+
+By year, primary net bps:
+
+- SPY:gao: {'2016': -2.534, '2017': -2.399, '2018': -2.127, '2019': -1.802, '2020': -3.571}
+- SPY:baltussen: {'2016': -2.103, '2017': -2.868, '2018': -0.634, '2019': -1.231, '2020': 2.781}
+- QQQ:gao: {'2016': -1.775, '2017': -1.819, '2018': 1.576, '2019': -1.982, '2020': 4.299}
+- QQQ:baltussen: {'2016': -1.374, '2017': -1.426, '2018': 3.449, '2019': -1.664, '2020': 4.058}
+
+## confirmation (936 sessions)
+
+| test | arm | n | gross moc bps | net moc touch bps (CI) | p | Holm p | net moc baseline bps | net last touch bps | blend touch bps |
+|---|---|---|---|---|---|---|---|---|---|
+| SPY:gao | long_short | 936 | -0.495 | -2.123 [-3.91, -0.38] | 0.9912 | 1.0 | -6.123 | -3.824 | -2.208 |
+| SPY:gao | long_only | 529 | -1.272 | -2.899 [-5.07, -0.8] | 0.9979 |  | -6.895 | -4.608 | -2.984 |
+| SPY:gao | short_only | 407 | 0.516 | -1.116 [-4.0, 1.86] | 0.7701 |  | -5.118 | -2.804 | -1.2 |
+| SPY:baltussen | long_short | 936 | 0.544 | -1.085 [-2.83, 0.61] | 0.8904 | 1.0 | -5.084 | -2.826 | -1.172 |
+| SPY:baltussen | long_only | 497 | -0.376 | -2.001 [-4.14, 0.17] | 0.9633 |  | -5.998 | -3.762 | -2.089 |
+| SPY:baltussen | short_only | 439 | 1.585 | -0.048 [-2.87, 2.75] | 0.5022 |  | -4.05 | -1.767 | -0.134 |
+| QQQ:gao | long_short | 934 | -2.42 | -4.05 [-6.03, -2.08] | 1.0 | 1.0 | -8.049 | -5.562 | -4.125 |
+| QQQ:gao | long_only | 522 | -2.821 | -4.448 [-7.0, -1.94] | 0.9999 |  | -8.444 | -5.856 | -4.518 |
+| QQQ:gao | short_only | 412 | -1.912 | -3.545 [-6.73, -0.44] | 0.989 |  | -7.549 | -5.19 | -3.628 |
+| QQQ:baltussen | long_short | 935 | 0.904 | -0.726 [-2.67, 1.23] | 0.7638 | 1.0 | -4.725 | -1.891 | -0.784 |
+| QQQ:baltussen | long_only | 508 | 0.226 | -1.401 [-3.9, 1.09] | 0.8636 |  | -5.399 | -2.491 | -1.456 |
+| QQQ:baltussen | short_only | 427 | 1.71 | 0.078 [-3.04, 3.22] | 0.4749 |  | -3.924 | -1.176 | 0.015 |
+
+| test | OLS n | slope | t | R2 | OOS R2 | vol-high n | vol-high net bps |
+|---|---|---|---|---|---|---|---|
+| SPY:gao | 936 | -0.02503 | -1.956 | 0.00408 | 0.00127 | 420 | -1.924 |
+| SPY:baltussen | 936 | 0.00401 | 0.458 | 0.00022 | -0.0008 | 420 | -1.395 |
+| QQQ:gao | 936 | -0.01757 | -1.632 | 0.00284 | -0.07282 | 420 | -4.221 |
+| QQQ:baltussen | 936 | 0.004 | 0.555 | 0.00033 | -0.032 | 420 | 0.776 |
+
+By year, primary net bps:
+
+- SPY:gao: {'2021': -4.787, '2022': -3.157, '2023': 0.554, '2024': -0.717}
+- SPY:baltussen: {'2021': -1.575, '2022': 2.438, '2023': -1.302, '2024': -4.85}
+- QQQ:gao: {'2021': -4.793, '2022': -5.197, '2023': -3.01, '2024': -2.896}
+- QQQ:baltussen: {'2021': -0.318, '2022': 2.794, '2023': -2.226, '2024': -3.97}
+
