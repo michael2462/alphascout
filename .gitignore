@@ -29,3 +29,7 @@ hf_cache/
 .DS_Store
 Thumbs.db
 .idea/
+
+# kronos research env (tools/kronos): third-party checkout and caches are never committed
+tools/kronos/vendor/
+tools/kronos/.hf/
