@@ -30,6 +30,7 @@ from app.kronos.store import KronosStore
 from app.shock.outcomes import holm
 
 FREEZE_REL: Final = "protocol/freeze.json"
+AMEND_GLOB: Final = "protocol/amendment_*.json"
 FORECAST_DIR: Final = "forecasts/paths"
 COVERAGE_REL: Final = "forecasts/coverage.json"
 PANEL_REL: Final = "outcomes/panel.parquet"
@@ -98,17 +99,62 @@ def freeze(store: KronosStore, doc: Path | None = None) -> dict[str, Any]:
     return payload
 
 
+def amendments(store: KronosStore) -> list[dict[str, Any]]:
+    """Code amendments recorded after the freeze and before any outcome; each one names the
+    code hash it replaces and the reason. The protocol and the runner can never be amended."""
+    files = sorted(store.root.glob(AMEND_GLOB))
+    return [json.loads(f.read_text(encoding="utf-8")) for f in files]
+
+
+def effective_code_sha256(store: KronosStore, fz: dict[str, Any]) -> str:
+    am = amendments(store)
+    return str(am[-1]["code_sha256_after"]) if am else str(fz["code_sha256"])
+
+
 def check_frozen(store: KronosStore) -> dict[str, Any]:
     if not store.exists(FREEZE_REL):
         raise FreezeError("protocol/freeze.json is missing: freeze before any outcome step")
     fz: dict[str, Any] = json.loads(store.path(FREEZE_REL).read_text(encoding="utf-8"))
     if fz["protocol_sha256"] != P.protocol_hash():
         raise FreezeError("the protocol changed after the freeze")
-    if fz["code_sha256"] != P.code_hash():
+    if effective_code_sha256(store, fz) != P.code_hash():
         raise FreezeError("the code of app/kronos or the runner changed after the freeze")
     if fz["runner_sha256"] != _norm_sha(P.runner_path()):
         raise FreezeError("the GPU runner changed after the freeze")
+    fz["amendments"] = amendments(store)
     return fz
+
+
+def amend(store: KronosStore, reason: str) -> dict[str, Any]:
+    """Record a code change made after the freeze. Allowed only while no outcome exists (no
+    results file and no forecast summary), only for the package code (protocol hash and runner
+    hash must still match the freeze), and only with a reason."""
+    if not store.exists(FREEZE_REL):
+        raise FreezeError("nothing to amend: not frozen")
+    if not reason.strip():
+        raise FreezeError("an amendment needs a reason")
+    if any(store.root.glob("outcomes/results_*.json")) or store.exists(SUMMARY_REL):
+        raise FreezeError("outcomes exist: the code can no longer be amended")
+    fz: dict[str, Any] = json.loads(store.path(FREEZE_REL).read_text(encoding="utf-8"))
+    if fz["protocol_sha256"] != P.protocol_hash():
+        raise FreezeError("the protocol itself changed; that is not an amendable code change")
+    if fz["runner_sha256"] != _norm_sha(P.runner_path()):
+        raise FreezeError("the GPU runner changed; that is not an amendable code change")
+    before = effective_code_sha256(store, fz)
+    after = P.code_hash()
+    if before == after:
+        raise FreezeError("the code hash is unchanged; nothing to amend")
+    n = len(amendments(store)) + 1
+    rec = {
+        "n": n,
+        "reason": reason,
+        "code_sha256_before": before,
+        "code_sha256_after": after,
+        "forecast_files_present": len(list(store.root.glob(f"{FORECAST_DIR}/*.parquet"))),
+        "amended_at": datetime.now(UTC).isoformat(),
+    }
+    store.write_json(f"protocol/amendment_{n}.json", rec)
+    return rec
 
 
 # -- forecasts -------------------------------------------------------------------------------------
@@ -165,23 +211,36 @@ def forecast_summary(store: KronosStore) -> pd.DataFrame:
         FROM read_parquet('{glob}')
     ),
     per_path AS (
+        -- amendment 1: a path with any non-positive close is invalid (the library de-normalises
+        -- z-scores linearly, so extreme windows can cross zero); the log is guarded so the
+        -- invalid paths can be counted instead of aborting the query
         SELECT symbol, session, path,
                max(CASE WHEN step = 1 THEN close END) / max(last_close) - 1 AS r1,
                max(CASE WHEN step = 5 THEN close END) / max(last_close) - 1 AS r5,
                max(CASE WHEN step = 10 THEN close END) / max(last_close) - 1 AS r10,
-               sum(CASE WHEN step <= 5 THEN pow(ln(close / coalesce(prev, last_close)), 2) END)
-                   AS rv5
+               sum(CASE WHEN step <= 5 AND close > 0 AND coalesce(prev, last_close) > 0
+                        THEN pow(ln(close / coalesce(prev, last_close)), 2) END) AS rv5,
+               min(close) AS min_close
         FROM p GROUP BY 1, 2, 3
+    ),
+    valid AS (SELECT * FROM per_path WHERE min_close > 0),
+    invalid AS (
+        SELECT symbol, session, count(*) AS n_invalid FROM per_path WHERE min_close <= 0
+        GROUP BY 1, 2
+    ),
+    agg AS (
+        SELECT symbol, session,
+               avg(r1) AS rhat1, avg(r5) AS rhat5, avg(r10) AS rhat10,
+               stddev_samp(r5) AS sigma5,
+               quantile_cont(r5, 0.05) AS q05, quantile_cont(r5, 0.25) AS q25,
+               quantile_cont(r5, 0.75) AS q75, quantile_cont(r5, 0.95) AS q95,
+               avg(rv5) AS rv5_kronos,
+               avg(CASE WHEN r5 > 0 THEN 1.0 ELSE 0.0 END) AS p_up5,
+               count(*) AS n_paths
+        FROM valid GROUP BY 1, 2
     )
-    SELECT symbol, session,
-           avg(r1) AS rhat1, avg(r5) AS rhat5, avg(r10) AS rhat10,
-           stddev_samp(r5) AS sigma5,
-           quantile_cont(r5, 0.05) AS q05, quantile_cont(r5, 0.25) AS q25,
-           quantile_cont(r5, 0.75) AS q75, quantile_cont(r5, 0.95) AS q95,
-           avg(rv5) AS rv5_kronos,
-           avg(CASE WHEN r5 > 0 THEN 1.0 ELSE 0.0 END) AS p_up5,
-           count(*) AS n_paths
-    FROM per_path GROUP BY 1, 2 ORDER BY 1, 2
+    SELECT agg.*, coalesce(invalid.n_invalid, 0) AS n_paths_invalid
+    FROM agg LEFT JOIN invalid USING (symbol, session) ORDER BY 1, 2
     """
     df = con.execute(sql).df()
     con.close()

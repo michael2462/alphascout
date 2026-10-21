@@ -1,7 +1,8 @@
 # kronos-test-v1: standalone evaluation of Kronos as a research model
 
-> Status: **frozen 2026-10-21 (section 4.6: protocol `71230615…`, code `9516131b…`, runner
-> `8b7167b2…`). Tier 1 approved and running; no outcome has been inspected.** No bar after
+> Status: **frozen 2026-10-21 (section 4.6: protocol `71230615…`, code `9516131b…` amended
+> once to `24b2594c…` before any outcome, runner `8b7167b2…`). Tier 1 forecasts complete; the
+> outcome step runs once after this commit.** No bar after
 > 2026-04-15 is read by any step below; the M8 holdout (2026-04-16 → 2026-10-15) stays locked.
 > Prepared 2026-10-20 after the user made Kronos the active research track.
 
@@ -214,6 +215,24 @@ the differences were decided before the freeze:
   injected signal recovered). The runner itself was dry-run on a synthetic store: 3,000 rows per
   session, ~75 sequences/s, 0.43 GB VRAM, resumable, deterministic. Expected Tier 1 runtime:
   687,680 sequences ≈ 2.5 h on the GPU.
+- **Run (2026-10-21).** All 360 sessions completed in one pass: 6,876,800 path rows, 2.53 h of
+  compute, 75.7 sequences/s on average (minimum 63.5), peak process RSS 1.45 GB, peak VRAM
+  0.43 GB; system available RAM dipped to 0.86 GB once because of other applications, the
+  runner's own footprint was flat. `forecasts/run_log.jsonl` has one record per session.
+- **Amendment 1 (2026-10-21, after the forecasts, before any outcome).** The first outcome
+  attempt aborted inside the DuckDB aggregation: 10 of the 6,876,800 forecast rows (8 of the
+  687,680 paths, in 8 symbol-sessions: six ASST sessions in May–June 2025 and two RGTI
+  sessions in January 2025) carry a **negative close**. The library de-normalises its z-scored
+  output linearly (`preds * std + mean`), so a path can cross zero after an extreme window; the
+  inputs themselves are all positive (integrity check). No realised value had been joined and
+  no statistic had been computed. The rule added: a path with any non-positive close is invalid
+  and is excluded from that symbol-session's aggregates; `n_paths` counts the valid paths and
+  `n_paths_invalid` is stored. The outcome code gained an explicit amendment mechanism:
+  `protocol/amendment_<n>.json` records reason, code hash before and after, and the number of
+  forecast files present; it is refused once a results file or forecast summary exists, and the
+  protocol hash and runner hash must still equal the freeze. Code hash `9516131b…` →
+  `24b2594c8aa10bad6dae2255c9e0578c5f5a09e3b5bd32aa39d1f75568ca4c9b`; protocol and runner
+  unchanged. No evaluation rule other than this exclusion changed.
 
 ---
 
@@ -298,10 +317,12 @@ the Kronos facts above, hardware and environment measurement, this proposal.
 built; `backend/app/kronos` implemented and tested; protocol, code, runner and weights frozen
 (section 4.6) and committed together with this document before any forecast existed.
 
-Next: run the GPU forecasts (checkpointed per session, resumable), register them, run the frozen
-outcome step once, append the results as section 10 and apply the criteria in section 6 as
-written. No model or rule change after the results are seen; Kronos-base needs a separate
-approval.
+2026-10-21 later: GPU forecasts complete (360 sessions, 2.53 h); registered; amendment 1
+(section 4.6) recorded and committed before the outcome step.
+
+Next: run the frozen outcome step once, append the results as section 10 and apply the criteria
+in section 6 as written. No model or rule change after the results are seen; Kronos-base needs a
+separate approval.
 
 ---
 

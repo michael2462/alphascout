@@ -150,6 +150,22 @@ def test_freeze_requires_inputs_and_blocks_after_forecasts(
     assert outcomes.check_frozen(store)["runner_sha256"] == fz["runner_sha256"]
     with pytest.raises(outcomes.FreezeError, match="already"):
         outcomes.freeze(store)
+    # amendment: a code change after the freeze is refused until it is recorded with a reason,
+    # and it can no longer be recorded once an outcome exists
+    monkeypatch.setattr(P, "code_hash", lambda package_dir=None: "f" * 64)
+    with pytest.raises(outcomes.FreezeError, match="code"):
+        outcomes.check_frozen(store)
+    with pytest.raises(outcomes.FreezeError, match="reason"):
+        outcomes.amend(store, "  ")
+    rec = outcomes.amend(store, "test fix")
+    assert rec["n"] == 1 and rec["code_sha256_before"] == fz["code_sha256"]
+    assert outcomes.check_frozen(store)["amendments"][0]["code_sha256_after"] == "f" * 64
+    with pytest.raises(outcomes.FreezeError, match="unchanged"):
+        outcomes.amend(store, "again")
+    store.write_json("outcomes/results_1.json", {})
+    monkeypatch.setattr(P, "code_hash", lambda package_dir=None: "e" * 64)
+    with pytest.raises(outcomes.FreezeError, match="outcomes exist"):
+        outcomes.amend(store, "too late")
 
 
 def test_forecast_summary_and_register(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -174,13 +190,19 @@ def test_forecast_summary_and_register(tmp_path: Path, monkeypatch: pytest.Monke
                         "close": close,
                     }
                 )
+    # amendment 1: one BBB path crosses zero at step 7 and must be dropped, not crash the query
+    bad = next(r for r in rows if r["symbol"] == "BBB" and r["path"] == 9 and r["step"] == 7)
+    bad["close"] = -0.5
     (store.root / "forecasts" / "paths").mkdir(parents=True)
     pq.write_table(
         pa.Table.from_pylist(rows), store.root / "forecasts" / "paths" / f"{sess}.parquet"
     )
     fc = outcomes.forecast_summary(store)
-    assert set(fc["symbol"]) == {"AAA", "BBB"} and fc["n_paths"].eq(P.PATHS).all()
+    assert set(fc["symbol"]) == {"AAA", "BBB"}
     a = fc[fc["symbol"] == "AAA"].iloc[0]
+    b = fc[fc["symbol"] == "BBB"].iloc[0]
+    assert a["n_paths"] == P.PATHS and a["n_paths_invalid"] == 0
+    assert b["n_paths"] == P.PATHS - 1 and b["n_paths_invalid"] == 1 and b["rv5_kronos"] > 0
     assert a["rhat5"] > 0 > fc[fc["symbol"] == "BBB"].iloc[0]["rhat5"]
     assert a["p_up5"] == 1.0 and a["rv5_kronos"] > 0 and a["q05"] <= a["q95"]
     # registration needs the freeze and checks row counts against the jobs

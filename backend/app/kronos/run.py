@@ -4,6 +4,7 @@ python -m app.kronos.run bars        # daily bars for the 200 members (2024-07-0
 python -m app.kronos.run rv          # realised variance from 5-minute bars (eligible path)
 python -m app.kronos.run jobs        # session calendar, forecast jobs, integrity report
 python -m app.kronos.run freeze      # protocol, code, runner, weight hashes; refuses after outputs
+python -m app.kronos.run amend --reason ...  # record a code fix after the freeze, before outcomes
 python -m app.kronos.run register    # record the runner's forecast files in the manifest
 python -m app.kronos.run outcomes    # baselines, metrics, verdict (needs the freeze)
 python -m app.kronos.run verify      # re-hash every stored file
@@ -91,6 +92,16 @@ def cmd_freeze(store: KronosStore, settings: Settings) -> None:
     )
 
 
+def cmd_amend(store: KronosStore, reason: str) -> None:
+    from app.kronos import outcomes
+
+    rec = outcomes.amend(store, reason)
+    _log(
+        f"amendment {rec['n']}: code {rec['code_sha256_before'][:16]} -> "
+        f"{rec['code_sha256_after'][:16]} ({rec['forecast_files_present']} forecast files present)"
+    )
+
+
 def cmd_register(store: KronosStore, settings: Settings) -> None:
     from app.kronos import outcomes
 
@@ -130,8 +141,9 @@ STEPS = {
 
 def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - thin CLI wrapper
     p = argparse.ArgumentParser(description="kronos-test-v1")
-    p.add_argument("step", choices=list(STEPS))
+    p.add_argument("step", choices=[*STEPS, "amend"])
     p.add_argument("--data-dir", type=Path, default=None)
+    p.add_argument("--reason", default="", help="amend: why the code changed after the freeze")
     args = p.parse_args(argv)
     settings = get_settings()
     data_dir = args.data_dir or Path(settings.data_dir)
@@ -140,7 +152,10 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - thin C
     hold_heavy_job(f"kronos:{args.step}", data_dir)
     _log(f"== {args.step} ==")
     try:
-        STEPS[args.step](store, settings)
+        if args.step == "amend":
+            cmd_amend(store, args.reason)
+        else:
+            STEPS[args.step](store, settings)
     except MarketDataError as exc:
         _log(f"{args.step} failed: {exc}")
         return 1
