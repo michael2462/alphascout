@@ -1,8 +1,9 @@
 # kronos-test-v1: standalone evaluation of Kronos as a research model
 
-> Status: **frozen 2026-10-21 (section 4.6: protocol `71230615…`, code `9516131b…` amended
-> once to `24b2594c…` before any outcome, runner `8b7167b2…`). Tier 1 forecasts complete; the
-> outcome step runs once after this commit.** No bar after
+> Status: **complete. Verdict `not_supported` (section 10, 2026-10-21).** Protocol `71230615…`,
+> code `9516131b…` amended once to `24b2594c…` before any outcome, runner `8b7167b2…`
+> (section 4.6). The outcome step ran once; no rule or model setting was changed afterwards.
+> No bar after
 > 2026-04-15 is read by any step below; the M8 holdout (2026-04-16 → 2026-10-15) stays locked.
 > Prepared 2026-10-20 after the user made Kronos the active research track.
 
@@ -320,9 +321,9 @@ built; `backend/app/kronos` implemented and tested; protocol, code, runner and w
 2026-10-21 later: GPU forecasts complete (360 sessions, 2.53 h); registered; amendment 1
 (section 4.6) recorded and committed before the outcome step.
 
-Next: run the frozen outcome step once, append the results as section 10 and apply the criteria
-in section 6 as written. No model or rule change after the results are seen; Kronos-base needs a
-separate approval.
+2026-10-21 evening: outcome step run once (7 min); store verified (373 files, no mismatch);
+results in section 10. Verdict `not_supported` by the section 6 rules. Kronos is parked; the code,
+the forecasts and the results stay in `data/research/kronos` (gitignored) and in this document.
 
 ---
 
@@ -383,3 +384,114 @@ machine can spare when about 3 GB is free. Tier 1 is feasible as a single 3-hour
 use batch 100, 10 stored paths, the capped allocator, and a checkpointed forecast store so an
 interruption resumes rather than restarts. Nothing in the probe argues for Kronos-base before
 Kronos-small has been evaluated (4× the cost, no independent evidence).
+
+---
+
+## 10. Tier 1 results (2026-10-21): verdict `not_supported`
+
+Source: `data/research/kronos/outcomes/results_1.json` and `RESULTS_1.md`, produced by one run of
+the frozen outcome step (protocol `71230615…`; the results header prints the freeze-time code hash
+`9516131b…`, the code that ran is amendment 1, `24b2594c…`, recorded in
+`protocol/amendment_1.json`). 68,768 symbol-sessions, 360 sessions, 196 symbols (four 2026
+listings never reach a 90-bar window); 8 symbol-sessions have 9 valid paths instead of 10
+(section 4.6, amendment 1). Realised values exist for 67,791 symbol-sessions at h 5.
+
+### 10.1 Plain-language summary
+
+- **No predictive value in the return ranking.** Kronos's cross-sectional ranking of next-day
+  returns is right slightly more often than wrong (mean RankIC +0.008, t 1.2) and the 5- and
+  10-day rankings are slightly *inverted* (−0.017 and −0.015, t ≈ −1.3). None of the primary
+  tests passes; the placebo (pairing each forecast with another session's realised returns)
+  produces the same numbers (p 0.18 at h 1, 0.36 at h 5). The h 5 placebo null is itself
+  negative (−0.014 ± 0.007): the Kronos ranking is largely a *persistent characteristic* of each
+  stock, not a day-specific forecast.
+- **The signal is a contrarian factor in disguise.** The 5-day forecast rank correlates −0.50
+  with 21-day momentum and −0.38 with the 5-day return: Kronos systematically predicts that
+  recent winners fall back. After the momentum/reversal/volatility controls the residual RankIC
+  is ≈ 0 (−0.005 at h 5). The stop rule "signal explained by the controls" applies.
+- **False confidence is severe.** The path-based probability P(r₅ > 0) has a Brier score of
+  0.406 against 0.250 for a constant 0.5: the 10 paths usually agree with each other and are
+  wrong about as often as right (hit rate 50.2% at h 1 and h 5; always-up 51–52%). The 50%
+  path band covers 14% of outcomes and the 90% band 31%; the path dispersion is 0.18 of the
+  realised root-mean-square error. The dispersion is nevertheless *ranked* sensibly (Spearman
+  0.66 with HAR volatility, 0.32 with |r₅|): it is a volatility proxy, not a confidence measure.
+- **The volatility forecast is far worse than the standard models.** Kronos's 5-day variance
+  underestimates realised variance by a factor of about 1.7 (log bias −0.54); QLIKE is worse
+  than HAR by 2.05 (t 8.0; worse in 98% of sessions) and worse than EWMA and GARCH by the same
+  margin, in both halves. The Holm-adjusted p of this test is < 0.001 but in the *wrong*
+  direction, so the verdict rule correctly does not count it.
+- **Trading utility, assessed separately, is absent.** Long top decile by Kronos: 68 bps gross
+  per 5-session tranche, 56 bps net at baseline costs, confidence interval −47 to +141 bps,
+  p 0.30, and 84% of the gross P&L comes from the best 5% of sessions. It is 16 bps per tranche
+  better than holding the whole universe equal-weighted (p 0.65) and 77 bps worse than the
+  21-day momentum top decile (p 0.14). The long-short arm loses 68 bps net per tranche
+  (p 0.011): the stocks Kronos ranks lowest, the recent winners, kept rising. The top-3 arm is
+  noise (p 0.31; the best 5% of sessions exceed the total P&L). For reference, the six-feature
+  ridge baseline's top decile made 249 bps net (p 0.003) in this bull-market window; it is a
+  comparator, not a strategy, and it was not predeclared for trading.
+- **Compute is cheap.** 2.53 h for 687,680 sequences (76 per second), 0.43 GB VRAM, 1.45 GB
+  RSS; the full outcome step 7 minutes. Cost is not the obstacle; information content is.
+- **Verdict by the section 6 rules: `not_supported`.** No primary return test passes Holm
+  (adjusted p 0.40 for both horizons), the confirmation half has the opposite sign at h 5 and
+  h 10, and the signal is explained by the momentum and reversal controls. Kronos is parked.
+  Tier 2 (intraday) and the analyst integration (section 7) are not pursued.
+
+### 10.2 Primary tests (full window, 360 sessions)
+
+| Test | Kronos | Comparators | Holm p | Result |
+|---|---|---|---|---|
+| RankIC h 1 | +0.0079, NW t 1.22, p 0.22, placebo p 0.18 | persistence −0.008, −rev5 +0.011, ridge +0.002, AR(1) −0.009 | 0.40 | fails |
+| RankIC h 5 | −0.0167, NW t −1.28, p 0.20, placebo p 0.36 | mom21 +0.004, ridge +0.012, HGB −0.010, AR(1) −0.004 | 0.40 | fails |
+| 5-day variance QLIKE vs HAR | Kronos −2.53 vs HAR −4.58; diff +2.05, t 8.0 | vs EWMA +1.94, vs GARCH +2.01 | < 0.001 | Kronos worse |
+
+Halves and post-paper window: h 1 +0.013 (t 1.4) screening, +0.003 (t 0.3) confirmation,
++0.005 post-paper; h 5 −0.010, −0.024, −0.024; h 10 +0.005, −0.037, −0.039. Kronos minus ridge
+at h 10 in the confirmation half: −0.107 (t −2.3). By quarter the h 1 RankIC ranges from −0.004
+to +0.031 with no trend; 2026Q2 (10 sessions) is −0.11.
+
+### 10.3 Diagnostics
+
+| Diagnostic | Value |
+|---|---|
+| Direction hit rate h 1 / h 5 | 50.2% / 50.2% (always-up 50.9% / 51.7%) |
+| Brier P(r₅ > 0): Kronos / constant 0.5 / HGB | 0.406 / 0.250 / 0.256 |
+| Coverage of 50% / 90% path band (h 5) | 14.4% / 31.2% (normal bands 16.8% / 38.1%) |
+| Path dispersion ÷ realised RMSE | 0.18 (mean σ̂₅ 2.7%, RMSE 15.0%) |
+| Spearman σ̂₅ vs √HAR, vs vol21, vs \|r₅\| | 0.66, 0.64, 0.32 |
+| Log bias of 5-day variance: Kronos / HAR / EWMA | −0.54 / +0.55 / +0.38 |
+| Mean \|r̂₁\| / \|r̂₅\| / \|r̂₁₀\| | 1.2% / 4.5% / 8.8% (random-walk input in Tier 0: 4.6% at h 10) |
+| Adjacent-session rank autocorrelation of r̂₅ | 0.79 |
+| Spearman r̂₅ vs mom21 / mom63_5 / rev5 / vol21 / dvol21 | −0.50 / −0.22 / −0.38 / −0.07 / +0.02 |
+| Residual RankIC after controls h 1 / h 5 / h 10 | +0.006 / −0.005 / −0.001 |
+
+### 10.4 Trading utility (secondary; 5-session tranches, bps per tranche, 355 tranches)
+
+| Arm, baseline costs (0.5 + 5 bps per side + fees) | Gross | Net | Net CI95 | p | Sharpe | Top-5% share |
+|---|---|---|---|---|---|---|
+| Kronos long top decile | 67.7 | 56.4 | −47 … +141 | 0.30 | 0.82 | 0.84 |
+| Kronos long-short deciles | −56.4 | −67.6 | −126 … −13 | 0.011 | −1.61 | — |
+| Kronos long top 3 | 91.7 | 80.4 | −75 … +223 | 0.31 | 0.67 | 1.18 |
+| mom21 long top decile | 145.1 | 133.7 | +10 … +250 | 0.033 | 1.44 | 0.58 |
+| ridge₅ long top decile | 260.0 | 248.5 | +78 … +427 | 0.003 | 1.91 | 0.51 |
+| Equal-weight universe | 51.8 | 40.6 | −24 … +95 | 0.22 | 1.00 | 0.68 |
+| Kronos − equal-weight (net) | | +15.8 | | 0.65 | | |
+| Kronos − mom21 top decile (net) | | −77.3 | | 0.14 | | |
+
+Touch costs (0.5 + 1 bps) move every net figure by about 8 bps and change no conclusion. By half,
+the Kronos top decile is +62 / +51 bps net (p 0.36 / 0.54); the long-short arm is −63 / −73.
+
+### 10.5 Limitations and what the result does not say
+
+- **Training cutoff unverified.** The paper's pretraining ends June 2024; the released weights'
+  cutoff is unconfirmed. Every forecast session here is after June 2024, but if the weights saw
+  later data the bias would favour Kronos, and nothing was found anyway.
+- **One configuration.** Kronos-small, lookback 90, T 0.6, top-p 0.9, 10 paths, daily bars,
+  196 liquid US names, 17 months of a rising market. Kronos-base, other lookbacks, intraday bars
+  or fine-tuning were not tested, by design; the protocol forbids tuning after the result.
+- **Ten paths** make P(up) coarse, but the Brier failure comes from paths agreeing with each
+  other while being wrong, not from coarseness; the band coverage says the same.
+- **The ridge and momentum comparators' trading rows** are descriptive in a strong bull market
+  (the equal-weight universe itself made 41 bps net per tranche); they show that a simple
+  chronological model extracted more cross-sectional ordering than Kronos in this window, not
+  that either is a strategy.
+- Runtime and memory were measured on the RTX 4060 laptop GPU (section 9, section 4.6).
