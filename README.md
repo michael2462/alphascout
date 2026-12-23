@@ -1,29 +1,38 @@
 # AlphaScout AI
 
-An experimental platform for **paper trading only**. It tests, with measurements, whether
-Claude research and Kronos forecasting improve a deterministic intraday Opening Range Breakout
-strategy on US equities.
+A research platform that asked one question: can AI research and forecasting improve a simple day-trading strategy on US stocks? **On the data I tested, the answer was no.** This repository shows how that was measured.
 
-> **PAPER TRADING ONLY.** The backend accepts exactly one broker endpoint,
-> `https://paper-api.alpaca.markets`, and refuses to start with anything else. There is no live
-> trading mode or toggle.
+> **Paper trading only.** The backend accepts a single broker endpoint, `https://paper-api.alpaca.markets`, and refuses to start with any other. It never placed a trade, on paper or live.
 
-## Status
+## Why I built it
 
-**Milestones 1–3 are implemented and Milestone 4 (Claude research gate) is in progress.**
-Nothing trades yet.
+It is easy to make a trading idea look good by testing it until something works. I wanted to build the opposite: a system that decides what counts as success *before* looking at the results, and then accepts the answer.
 
-- **Market data (M2):** the Development Universe (200 stocks) is frozen, two years of 5-minute
-  SIP bars are stored, and live freshness is shown in the UI. All of it is verified against the
-  real Alpaca API (see [docs/MARKET_DATA.md](docs/MARKET_DATA.md)).
-- **Backtester (M3):** the ORB baseline backtester is complete.
-- **Not built yet:** predictions and the broker. The UI says so rather than showing placeholder
-  values.
+## What was tested, and what happened
 
-The full review, architecture and roadmap are in
-[docs/PHASE0_REVIEW.md](docs/PHASE0_REVIEW.md).
+| Test | Question | Result |
+|---|---|---|
+| [Opening-range breakout](docs/STRATEGY_REASSESSMENT.md) | Does the baseline strategy make money? | No. On 14,283 out-of-sample signals: +0.01R before costs, -0.12R after (R = the amount risked per trade) |
+| [Stocks in play](docs/SIP_TEST_V1.md) | Does picking stocks with unusual opening volume help? | `not_supported`. A small effect in the first half did not repeat in the second |
+| [Intraday momentum](docs/MIM_TEST_V1.md) | Does the morning predict the last half hour? | `not_supported`. The effect was smaller than the cost of trading it |
+| [Information shocks](docs/SHOCK_TEST_V1.md) | Do price jumps with news behind them continue? | `screen_only`. No repeatable advantage after costs |
+| [Kronos forecasts](docs/KRONOS_TEST_V1.md) | Can a forecasting model rank next-day returns? | `not_supported`. Close to chance, and mostly explained by recent winners and losers |
 
-What exists today:
+The Claude research gate was built and can log its decisions, but historical AI results are labelled `contaminated`: the model may already know what happened. They are not evidence that it works.
+
+## What I took from it
+
+- **Costs decide.** Several effects were visible before costs and gone after them.
+- **Splitting the data matters.** The promising results came from one half and failed to repeat in the other.
+- **A confident model can be wrong.** Kronos's forecasts mostly agreed with each other and were right about half the time.
+
+## Limits
+
+The main 200-stock universe was chosen from today's listings, so it favours companies that survived. The final holdout period was reserved and never used. This is a research project, not investment advice.
+
+## What was built
+
+**Stack:** Python, FastAPI, PostgreSQL, DuckDB, React, TypeScript, Tailwind, Docker, Claude API
 
 - **Config:** settings with a paper-only guard; secrets are held server-side as `SecretStr`.
 - **Calendar and IDs:** an NYSE calendar that handles holidays, early closes and DST; an injectable clock; deterministic trade-intent and order IDs.
